@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Clínica+
 
-## Getting Started
+Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, estoque de insumos, caixa e relatório de horas atendidas × ociosas. Multi-clínica (cada clínica tem seus próprios dados), pronto para a Vercel.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router, Server Actions) · TypeScript · Tailwind CSS 4 · Prisma 6 · PostgreSQL · sessão JWT em cookie httpOnly (`jose` + `bcryptjs`).
+
+## Funcionalidades
+
+| Módulo | O que faz |
+|---|---|
+| **Clínica / Equipe** | Cadastro da clínica cria automaticamente o **administrador**. O admin cadastra funcionários com perfis *Administrador*, *Profissional de saúde* ou *Atendente*. O sistema impede remover/rebaixar/desativar o último administrador ativo. |
+| **Disponibilidade** | Cada profissional informa sua grade semanal (várias faixas por dia, ex.: 08–12 e 14–18). O admin pode editar a de qualquer profissional. |
+| **Agenda** | Visão diária (todos os profissionais lado a lado) ou semanal (um profissional). Mostra a disponibilidade, os agendamentos por status e os horários livres clicáveis. O profissional vê só a própria agenda; atendente e admin veem a de todos. Ao agendar, o sistema sugere horários livres e bloqueia conflitos (permite “encaixe” fora da grade). |
+| **Atendimento** | Confirmar, marcar como atendido, falta, cancelar, remarcar; registrar pagamento (vai para o caixa) e insumos usados (baixa no estoque). Mostra recebido − custo de insumos = margem. |
+| **Estoque** | Produtos com unidade, estoque mínimo e **custo médio ponderado**. Movimentações: compra (pode lançar a despesa no caixa automaticamente), uso/consumo, ajustes de entrada e saída/perda. Alerta de reposição. |
+| **Financeiro** | Entradas e saídas por mês, saldo, por categoria e por forma de pagamento, custo dos insumos consumidos no período. Lançamentos manuais (aluguel, salários etc.). |
+| **Horas trabalhadas** | Por profissional e período: disponível, atendido, **ocioso**, agendado futuro, faltas e taxa de ocupação. |
+
+### Permissões
+
+| | Admin | Atendente | Profissional |
+|---|:-:|:-:|:-:|
+| Agenda de todos | ✔ | ✔ | só a própria |
+| Agendar / remarcar / status | ✔ | ✔ | só na própria agenda |
+| Registrar pagamento | ✔ | ✔ | — |
+| Clientes | ✔ | ✔ | ✔ |
+| Estoque: registrar uso | ✔ | ✔ | ✔ |
+| Estoque: produtos, compras, ajustes | ✔ | — | — |
+| Disponibilidade | de todos | — | a própria |
+| Financeiro, Equipe, Serviços, Clínica | ✔ | — | — |
+| Relatório de horas | de todos | — | o próprio |
+
+### Como o tempo ocioso é calculado
+
+- **Disponível** = soma das faixas da disponibilidade semanal em cada dia do período.
+- **Atendido** = duração dos agendamentos com status *Atendido*.
+- **Ocioso** = disponibilidade **já transcorrida** (até agora) em que o profissional não estava em atendimento concluído. Horários vagos e faltas contam como ociosos.
+- **Ocupação** = atendido dentro da disponibilidade ÷ disponibilidade transcorrida.
+
+Horários são gravados em UTC e exibidos no fuso da clínica (padrão `America/Sao_Paulo`, configurável em *Clínica*).
+
+## Rodando localmente
 
 ```bash
+cp .env.example .env      # ajuste DATABASE_URL, DIRECT_URL e SESSION_SECRET
+npm install
+npm run db:migrate        # cria as tabelas
+npm run db:seed           # opcional: dados de demonstração
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Logins do seed (senha `demo1234`): `admin@demo.com`, `recepcao@demo.com`, `carlos@demo.com`, `beatriz@demo.com`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy na Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Suba o repositório para o GitHub e importe na Vercel.
+2. Crie um banco Postgres (Vercel → *Storage* → Neon, ou Supabase/Neon direto).
+3. Em *Settings → Environment Variables* defina:
+   - `DATABASE_URL` — URL com pooling
+   - `DIRECT_URL` — URL direta (sem pooler), usada nas migrações
+   - `SESSION_SECRET` — string aleatória com 32+ caracteres
+4. Deploy. O script `vercel-build` roda `prisma generate && prisma migrate deploy && next build`, então as migrações são aplicadas automaticamente.
+5. Acesse `/cadastro` para criar a primeira clínica e o administrador.
 
-## Learn More
+## Estrutura
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+prisma/schema.prisma        modelo de dados (Clinic, User, Patient, Service, Availability,
+                            Appointment, Product, StockMovement, Transaction)
+src/proxy.ts                redireciona para /login sem cookie de sessão
+src/lib/                    auth/sessão, cálculo de agenda e horas, datas/fuso, formatação
+src/app/actions/            server actions (toda escrita valida clínica e perfil do usuário)
+src/app/(auth)/             login e cadastro da clínica
+src/app/(app)/              telas autenticadas
+src/components/             formulários e componentes de UI
+```

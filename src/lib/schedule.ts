@@ -1,0 +1,233 @@
+import "server-only";
+import { db } from "./db";
+import {
+  addDays,
+  dayRange,
+  diffDays,
+  intersectionLength,
+  isoDateOf,
+  localToInstant,
+  mergeIntervals,
+  minuteOfDay,
+  subtractIntervals,
+  totalLength,
+  weekdayOf,
+  type Interval,
+} from "./time";
+
+/** Status que ocupam horário na agenda */
+export const BUSY_STATUSES = ["SCHEDULED", "CONFIRMED", "COMPLETED"] as const;
+
+type Avail = { weekday: number; startMinute: number; endMinute: number };
+
+export function availabilityFor(avails: Avail[], weekday: number): Interval[] {
+  return mergeIntervals(
+    avails.filter((a) => a.weekday === weekday).map((a) => ({ start: a.startMinute, end: a.endMinute })),
+  );
+}
+
+/** Converte um agendamento em intervalos de minutos por dia local (suporta virar a meia-noite) */
+function splitByDay(startsAt: Date, endsAt: Date, tz: string): Map<string, Interval[]> {
+  const out = new Map<string, Interval[]>();
+  let day = isoDateOf(startsAt, tz);
+  const lastDay = isoDateOf(new Date(endsAt.getTime() - 1), tz);
+  while (day <= lastDay) {
+    const { start, end } = dayRange(day, tz);
+    const s = Math.max(start.getTime(), startsAt.getTime());
+    const e = Math.min(end.getTime(), endsAt.getTime());
+    if (e > s) {
+      const startMin = minuteOfDay(new Date(s), tz);
+      const endMin = e === end.getTime() ? 24 * 60 : minuteOfDay(new Date(e), tz);
+      const list = out.get(day) ?? [];
+      list.push({ start: startMin, end: endMin });
+      out.set(day, list);
+    }
+    day = addDays(day, 1);
+  }
+  return out;
+}
+
+/**
+ * Horários livres de um profissional em um dia: disponibilidade menos agendamentos,
+ * fatiados no tamanho da duração pedida (passo = duração, mínimo 5 min).
+ */
+export async function getFreeSlots(params: {
+  clinicId: string;
+  professionalId: string;
+  date: string;
+  durationMin: number;
+  tz: string;
+  ignoreAppointmentId?: string;
+}) {
+  const { clinicId, professionalId, date, durationMin, tz } = params;
+  const { start, end } = dayRange(date, tz);
+  const [avails, appts] = await Promise.all([
+    db.availability.findMany({ where: { clinicId, professionalId, weekday: weekdayOf(date) } }),
+    db.appointment.findMany({
+      where: {
+        clinicId,
+        professionalId,
+        status: { in: [...BUSY_STATUSES] },
+        startsAt: { lt: end },
+        endsAt: { gt: start },
+        ...(params.ignoreAppointmentId ? { id: { not: params.ignoreAppointmentId } } : {}),
+      },
+    }),
+  ]);
+
+  const busy = appts.flatMap((a) => splitByDay(a.startsAt, a.endsAt, tz).get(date) ?? []);
+  const free = subtractIntervals(availabilityFor(avails, weekdayOf(date)), busy);
+
+  const now = new Date();
+  const step = Math.max(5, Math.min(durationMin, 30));
+  const slots: number[] = [];
+  for (const iv of free) {
+    for (let t = iv.start; t + durationMin <= iv.end; t += step) {
+      if (localToInstant(date, t, tz) > now) slots.push(t);
+    }
+  }
+  return slots;
+}
+
+/** Verifica conflito com outro agendamento do mesmo profissional */
+export async function hasConflict(params: {
+  clinicId: string;
+  professionalId: string;
+  startsAt: Date;
+  endsAt: Date;
+  ignoreAppointmentId?: string;
+}) {
+  const count = await db.appointment.count({
+    where: {
+      clinicId: params.clinicId,
+      professionalId: params.professionalId,
+      status: { in: [...BUSY_STATUSES] },
+      startsAt: { lt: params.endsAt },
+      endsAt: { gt: params.startsAt },
+      ...(params.ignoreAppointmentId ? { id: { not: params.ignoreAppointmentId } } : {}),
+    },
+  });
+  return count > 0;
+}
+
+export type HoursRow = {
+  professionalId: string;
+  name: string;
+  specialty: string | null;
+  availableMin: number; // disponibilidade total no período
+  elapsedAvailableMin: number; // disponibilidade já transcorrida (até agora)
+  attendedMin: number; // consultas com status "Atendido"
+  attendedInAvailabilityMin: number;
+  idleMin: number; // disponibilidade transcorrida sem atendimento
+  scheduledFutureMin: number; // agendado/confirmado ainda por vir
+  noShowMin: number;
+  appointmentsCompleted: number;
+  appointmentsNoShow: number;
+  occupancy: number; // attendedInAvailability / elapsedAvailable
+};
+
+/**
+ * Relatório de horas: compara a disponibilidade declarada com os atendimentos.
+ * Ocioso = disponibilidade já transcorrida em que o profissional não estava atendendo.
+ */
+export async function hoursReport(params: {
+  clinicId: string;
+  from: string; // YYYY-MM-DD (inclusive)
+  to: string; // YYYY-MM-DD (inclusive)
+  tz: string;
+  professionalId?: string;
+}): Promise<HoursRow[]> {
+  const { clinicId, from, to, tz } = params;
+  const rangeStart = dayRange(from, tz).start;
+  const rangeEnd = dayRange(to, tz).end;
+  const now = new Date();
+  const todayIso = isoDateOf(now, tz);
+  const nowMin = minuteOfDay(now, tz);
+
+  const professionals = await db.user.findMany({
+    where: {
+      clinicId,
+      role: "PROFESSIONAL",
+      ...(params.professionalId ? { id: params.professionalId } : {}),
+    },
+    include: {
+      availabilities: true,
+      appointments: {
+        where: {
+          clinicId,
+          startsAt: { lt: rangeEnd },
+          endsAt: { gt: rangeStart },
+          status: { in: ["SCHEDULED", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+        },
+      },
+    },
+    orderBy: { name: "asc" },
+  });
+
+  const days = diffDays(from, to) + 1;
+
+  return professionals.map((p) => {
+    // Intervalos por dia, separados por status
+    const completedByDay = new Map<string, Interval[]>();
+    let attendedMin = 0;
+    let scheduledFutureMin = 0;
+    let noShowMin = 0;
+    let appointmentsCompleted = 0;
+    let appointmentsNoShow = 0;
+
+    for (const a of p.appointments) {
+      const s = Math.max(a.startsAt.getTime(), rangeStart.getTime());
+      const e = Math.min(a.endsAt.getTime(), rangeEnd.getTime());
+      const minutes = Math.max(0, (e - s) / 60000);
+      if (a.status === "COMPLETED") {
+        attendedMin += minutes;
+        appointmentsCompleted++;
+        for (const [day, ivs] of splitByDay(new Date(s), new Date(e), tz)) {
+          completedByDay.set(day, [...(completedByDay.get(day) ?? []), ...ivs]);
+        }
+      } else if (a.status === "NO_SHOW") {
+        noShowMin += minutes;
+        appointmentsNoShow++;
+      } else if (a.endsAt > now) {
+        scheduledFutureMin += Math.max(0, (e - Math.max(s, now.getTime())) / 60000);
+      }
+    }
+
+    let availableMin = 0;
+    let elapsedAvailableMin = 0;
+    let attendedInAvailabilityMin = 0;
+
+    for (let i = 0; i < days; i++) {
+      const day = addDays(from, i);
+      const avail = availabilityFor(p.availabilities, weekdayOf(day));
+      if (!avail.length) continue;
+      availableMin += totalLength(avail);
+
+      let elapsed: Interval[];
+      if (day < todayIso) elapsed = avail;
+      else if (day > todayIso) elapsed = [];
+      else elapsed = avail.map((iv) => ({ start: iv.start, end: Math.min(iv.end, nowMin) }));
+      elapsed = mergeIntervals(elapsed);
+
+      elapsedAvailableMin += totalLength(elapsed);
+      attendedInAvailabilityMin += intersectionLength(elapsed, completedByDay.get(day) ?? []);
+    }
+
+    const idleMin = Math.max(0, elapsedAvailableMin - attendedInAvailabilityMin);
+    return {
+      professionalId: p.id,
+      name: p.name,
+      specialty: p.specialty,
+      availableMin,
+      elapsedAvailableMin,
+      attendedMin: Math.round(attendedMin),
+      attendedInAvailabilityMin,
+      idleMin,
+      scheduledFutureMin: Math.round(scheduledFutureMin),
+      noShowMin: Math.round(noShowMin),
+      appointmentsCompleted,
+      appointmentsNoShow,
+      occupancy: elapsedAvailableMin ? attendedInAvailabilityMin / elapsedAvailableMin : 0,
+    };
+  });
+}

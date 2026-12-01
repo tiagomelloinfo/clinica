@@ -1,0 +1,230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  PROFESSIONAL
+  RECEPTIONIST
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+enum StockMovementType {
+  PURCHASE // entrada por compra (gera despesa no caixa)
+  USAGE // saída por uso/consumo
+  ADJUSTMENT_IN // ajuste positivo (inventário, doação)
+  ADJUSTMENT_OUT // ajuste negativo (perda, vencimento)
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum PaymentMethod {
+  CASH
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  HEALTH_INSURANCE
+  OTHER
+}
+
+model Clinic {
+  id        String   @id @default(cuid())
+  name      String
+  document  String? // CNPJ
+  phone     String?
+  email     String?
+  address   String?
+  timezone  String   @default("America/Sao_Paulo")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  patients       Patient[]
+  services       Service[]
+  availabilities Availability[]
+  appointments   Appointment[]
+  products       Product[]
+  stockMovements StockMovement[]
+  transactions   Transaction[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  clinicId     String
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  specialty    String?
+  registry     String? // CRM, CRO, CREFITO...
+  phone        String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clinic                Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  availabilities        Availability[]
+  appointments          Appointment[]   @relation("ProfessionalAppointments")
+  createdAppointments   Appointment[]   @relation("CreatedAppointments")
+  stockMovements        StockMovement[]
+  transactions          Transaction[]
+
+  @@index([clinicId, role])
+}
+
+model Patient {
+  id        String    @id @default(cuid())
+  clinicId  String
+  name      String
+  document  String? // CPF
+  birthDate DateTime? @db.Date
+  phone     String?
+  email     String?
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([clinicId, name])
+}
+
+model Service {
+  id          String  @id @default(cuid())
+  clinicId    String
+  name        String
+  durationMin Int     @default(30)
+  price       Decimal @default(0) @db.Decimal(12, 2)
+  active      Boolean @default(true)
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([clinicId])
+}
+
+/// Disponibilidade semanal recorrente do profissional (horário local da clínica)
+model Availability {
+  id             String @id @default(cuid())
+  clinicId       String
+  professionalId String
+  weekday        Int // 0 = domingo ... 6 = sábado
+  startMinute    Int // minutos desde 00:00
+  endMinute      Int
+
+  clinic       Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  professional User   @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, professionalId])
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  clinicId       String
+  professionalId String
+  patientId      String
+  serviceId      String?
+  startsAt       DateTime
+  endsAt         DateTime
+  status         AppointmentStatus @default(SCHEDULED)
+  price          Decimal           @default(0) @db.Decimal(12, 2)
+  notes          String?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  clinic         Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  professional   User            @relation("ProfessionalAppointments", fields: [professionalId], references: [id])
+  patient        Patient         @relation(fields: [patientId], references: [id])
+  service        Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  createdBy      User?           @relation("CreatedAppointments", fields: [createdById], references: [id], onDelete: SetNull)
+  stockMovements StockMovement[]
+  transactions   Transaction[]
+
+  @@index([clinicId, startsAt])
+  @@index([professionalId, startsAt])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  clinicId    String
+  name        String
+  unit        String   @default("un") // un, ml, cx, pct...
+  sku         String?
+  quantity    Decimal  @default(0) @db.Decimal(12, 3)
+  minQuantity Decimal  @default(0) @db.Decimal(12, 3)
+  avgCost     Decimal  @default(0) @db.Decimal(12, 4) // custo médio ponderado
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  clinic    Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  movements StockMovement[]
+
+  @@index([clinicId, name])
+}
+
+model StockMovement {
+  id            String            @id @default(cuid())
+  clinicId      String
+  productId     String
+  type          StockMovementType
+  quantity      Decimal           @db.Decimal(12, 3) // sempre positivo
+  unitCost      Decimal           @db.Decimal(12, 4)
+  totalCost     Decimal           @db.Decimal(12, 2)
+  note          String?
+  appointmentId String?
+  userId        String?
+  occurredAt    DateTime          @default(now())
+  createdAt     DateTime          @default(now())
+
+  clinic      Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  product     Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  appointment Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  transaction Transaction?
+
+  @@index([clinicId, occurredAt])
+  @@index([productId])
+}
+
+/// Lançamentos do caixa (entradas e saídas financeiras)
+model Transaction {
+  id              String          @id @default(cuid())
+  clinicId        String
+  type            TransactionType
+  category        String
+  description     String
+  amount          Decimal         @db.Decimal(12, 2)
+  paymentMethod   PaymentMethod   @default(PIX)
+  occurredAt      DateTime        @default(now())
+  appointmentId   String?
+  stockMovementId String?         @unique
+  userId          String?
+  createdAt       DateTime        @default(now())
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  stockMovement StockMovement? @relation(fields: [stockMovementId], references: [id], onDelete: SetNull)
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, occurredAt])
+}
