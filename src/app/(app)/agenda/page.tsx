@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AgendaGrid, Legend, type GridColumn } from "@/components/agenda-grid";
 import { PageHeader, Empty } from "@/components/ui";
-import { availabilityFor } from "@/lib/schedule";
+import { availabilityFor, BUSY_STATUSES } from "@/lib/schedule";
+import { providerMembershipWhere } from "@/lib/members";
 import {
   addDays,
   dayRange,
@@ -32,8 +33,8 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
   const isPro = user.role === "PROFESSIONAL";
 
   const professionals = await db.user.findMany({
-    where: { clinicId: user.clinicId, role: "PROFESSIONAL", active: true, ...(isPro ? { id: user.id } : {}) },
-    include: { availabilities: true },
+    where: { memberships: { some: providerMembershipWhere(user.clinicId) }, ...(isPro ? { id: user.id } : {}) },
+    include: { availabilities: { where: { clinicId: user.clinicId } } },
     orderBy: { name: "asc" },
   });
 
@@ -55,6 +56,18 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
     },
     include: { patient: { select: { name: true } }, service: { select: { name: true } } },
     orderBy: { startsAt: "asc" },
+  });
+
+  // compromissos em outras clínicas: só ocupam horário, sem nenhum dado (paciente, clínica)
+  const busyElsewhere = await db.appointment.findMany({
+    select: { professionalId: true, startsAt: true, endsAt: true },
+    where: {
+      clinicId: { not: user.clinicId },
+      professionalId: { in: shownProfs.map((p) => p.id) },
+      startsAt: { lt: range.end },
+      endsAt: { gt: range.start },
+      status: { in: [...BUSY_STATUSES] },
+    },
   });
 
   const now = new Date();
@@ -83,10 +96,13 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
       minStart = Math.min(minStart, iv.start);
       maxEnd = Math.max(maxEnd, iv.end);
     }
-    const free = subtractIntervals(
-      availability,
-      dayAppts.filter((a) => a.status !== "NO_SHOW").map((a): Interval => ({ start: a.start, end: a.end })),
-    );
+    const elsewhere = busyElsewhere
+      .filter((b) => b.professionalId === profId && isoDateOf(b.startsAt, tz) === day)
+      .map((b): Interval => ({ start: minuteOfDay(b.startsAt, tz), end: isoDateOf(b.endsAt, tz) === day ? minuteOfDay(b.endsAt, tz) : 24 * 60 }));
+    const free = subtractIntervals(availability, [
+      ...dayAppts.filter((a) => a.status !== "NO_SHOW").map((a): Interval => ({ start: a.start, end: a.end })),
+      ...elsewhere,
+    ]);
     const freeSlots: GridColumn["freeSlots"] = [];
     for (const iv of free) {
       for (let m = iv.start; m + 15 <= iv.end; m += 30) {
@@ -152,8 +168,8 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
 
       {professionals.length === 0 ? (
         <Empty>
-          Nenhum profissional de saúde ativo.{" "}
-          {user.role === "ADMIN" && <Link href="/equipe" className="link">Cadastre a equipe</Link>}
+          Nenhum profissional de saúde vinculado a esta clínica.{" "}
+          {user.role === "ADMIN" && <Link href="/equipe" className="link">Vincule profissionais em Equipe</Link>}
         </Empty>
       ) : (
         <>

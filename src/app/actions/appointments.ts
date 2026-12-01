@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { assertUser, type CurrentUser } from "@/lib/auth";
 import { run, str, optStr, int, type ActionState } from "@/lib/forms";
 import { parseDecimal, PAYMENT_LABEL, STATUS_LABEL } from "@/lib/format";
-import { getFreeSlots, hasConflict } from "@/lib/schedule";
+import { conflictMessage, findConflict, getFreeSlots } from "@/lib/schedule";
+import { isProviderIn } from "@/lib/members";
 import { isoDateOf, localToInstant, parseHHMM, parseLocalDateTime } from "@/lib/time";
 import { APPOINTMENT_LABELS, audit, diff } from "@/lib/audit";
 
@@ -28,7 +29,9 @@ export async function createAppointmentAction(_: ActionState, fd: FormData): Pro
       throw new Error("Profissionais só podem agendar na própria agenda.");
     }
     const [prof, patient] = await Promise.all([
-      db.user.findFirst({ where: { id: professionalId, clinicId: me.clinicId, role: "PROFESSIONAL", active: true } }),
+      isProviderIn(me.clinicId, professionalId).then((ok) =>
+        ok ? db.user.findUnique({ where: { id: professionalId }, select: { name: true } }) : null,
+      ),
       db.patient.findFirst({ where: { id: str(fd, "patientId", "Cliente"), clinicId: me.clinicId } }),
     ]);
     if (!prof) throw new Error("Profissional inválido.");
@@ -47,9 +50,8 @@ export async function createAppointmentAction(_: ActionState, fd: FormData): Pro
     const startsAt = localToInstant(date, startMin, me.timezone);
     const endsAt = new Date(startsAt.getTime() + duration * 60000);
 
-    if (await hasConflict({ clinicId: me.clinicId, professionalId, startsAt, endsAt })) {
-      throw new Error("O profissional já possui um agendamento nesse horário.");
-    }
+    const conflict = await findConflict({ clinicId: me.clinicId, professionalId, startsAt, endsAt });
+    if (conflict) throw new Error(conflictMessage(conflict));
     const rawPrice = optStr(fd, "price");
     const data = {
       professionalId,
@@ -141,17 +143,15 @@ export async function setStatusAction(_: ActionState, fd: FormData): Promise<Act
     }
 
     const reactivating = ["CANCELED", "NO_SHOW"].includes(appt.status) && !["CANCELED", "NO_SHOW"].includes(status);
-    if (
-      reactivating &&
-      (await hasConflict({
+    if (reactivating) {
+      const conflict = await findConflict({
         clinicId: appt.clinicId,
         professionalId: appt.professionalId,
         startsAt: appt.startsAt,
         endsAt: appt.endsAt,
         ignoreAppointmentId: appt.id,
-      }))
-    ) {
-      throw new Error("Não é possível reativar: o horário já foi ocupado por outro agendamento.");
+      });
+      if (conflict) throw new Error(`Não é possível reativar. ${conflictMessage(conflict)}`);
     }
 
     const now = new Date();
@@ -190,17 +190,14 @@ export async function rescheduleAction(_: ActionState, fd: FormData): Promise<Ac
     if (duration < 5 || duration > 600) throw new Error("Duração inválida.");
     const startsAt = localToInstant(date, startMin, me.timezone);
     const endsAt = new Date(startsAt.getTime() + duration * 60000);
-    if (
-      await hasConflict({
-        clinicId: me.clinicId,
-        professionalId: appt.professionalId,
-        startsAt,
-        endsAt,
-        ignoreAppointmentId: appt.id,
-      })
-    ) {
-      throw new Error("O profissional já possui um agendamento nesse horário.");
-    }
+    const conflict = await findConflict({
+      clinicId: me.clinicId,
+      professionalId: appt.professionalId,
+      startsAt,
+      endsAt,
+      ignoreAppointmentId: appt.id,
+    });
+    if (conflict) throw new Error(conflictMessage(conflict));
     const changed = await updateWithAudit(me, appt, { startsAt, endsAt, notes: optStr(fd, "notes") }, "Remarcou / editou");
     return changed ? "Agendamento atualizado." : "Nada a alterar.";
   });

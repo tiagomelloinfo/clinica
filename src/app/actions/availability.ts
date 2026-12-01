@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { assertUser } from "@/lib/auth";
 import { run, str, type ActionState } from "@/lib/forms";
-import { mergeIntervals, parseHHMM } from "@/lib/time";
+import { formatMinutes, mergeIntervals, parseHHMM, WEEKDAYS } from "@/lib/time";
+import { isProviderIn } from "@/lib/members";
 
 /**
  * Substitui a disponibilidade semanal de um profissional.
@@ -17,10 +18,7 @@ export async function saveAvailabilityAction(_: ActionState, fd: FormData): Prom
     if (me.role === "PROFESSIONAL" && professionalId !== me.id) {
       throw new Error("Você só pode alterar a sua própria disponibilidade.");
     }
-    const prof = await db.user.findFirst({
-      where: { id: professionalId, clinicId: me.clinicId, role: "PROFESSIONAL" },
-    });
-    if (!prof) throw new Error("Profissional não encontrado.");
+    if (!(await isProviderIn(me.clinicId, professionalId))) throw new Error("Profissional não encontrado nesta clínica.");
 
     const rows: { weekday: number; startMinute: number; endMinute: number }[] = [];
     for (let wd = 0; wd < 7; wd++) {
@@ -37,6 +35,21 @@ export async function saveAvailabilityAction(_: ActionState, fd: FormData): Prom
       }
       for (const iv of mergeIntervals(intervals)) {
         rows.push({ weekday: wd, startMinute: iv.start, endMinute: iv.end });
+      }
+    }
+
+    // a disponibilidade não pode sobrepor a de outra clínica em que o profissional atende
+    const elsewhere = await db.availability.findMany({
+      where: { professionalId, clinicId: { not: me.clinicId } },
+      include: { clinic: { select: { name: true } } },
+    });
+    for (const r of rows) {
+      const clash = elsewhere.find((o) => o.weekday === r.weekday && o.startMinute < r.endMinute && o.endMinute > r.startMinute);
+      if (clash) {
+        throw new Error(
+          `${WEEKDAYS[r.weekday]} ${formatMinutes(r.startMinute)}–${formatMinutes(r.endMinute)} sobrepõe a disponibilidade em outra clínica ` +
+            `(${formatMinutes(clash.startMinute)}–${formatMinutes(clash.endMinute)}).`,
+        );
       }
     }
 

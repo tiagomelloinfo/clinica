@@ -73,7 +73,7 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
     .filter((m) => m.type === "USAGE" || m.type === "ADJUSTMENT_OUT")
     .reduce((s, m) => s + toNumber(m.totalCost), 0);
   const canPay = user.role !== "PROFESSIONAL";
-  const isOwner = user.role === "PROFESSIONAL" && appt.professionalId === user.id;
+  const isOwner = user.isProvider && appt.professionalId === user.id;
   const recordWritable = isOwner && appt.status !== "CANCELED" && appt.status !== "NO_SHOW";
   const buttons = statusButtons(appt.status).filter((b) => !b.clinicalOnly || user.role !== "RECEPTIONIST");
   const canCancel = !["CANCELED", "COMPLETED"].includes(appt.status);

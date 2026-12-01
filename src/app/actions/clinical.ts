@@ -13,7 +13,8 @@ function readFields(fd: FormData, labels: Record<string, string>) {
 /** Cria/atualiza a ficha de anamnese. Somente profissionais de saúde editam. */
 export async function saveAnamnesisAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    const me = await assertUser(["PROFESSIONAL"]);
+    const me = await assertUser();
+    if (!me.isProvider) throw new Error("Apenas profissionais de saúde editam a anamnese.");
     const patientId = str(fd, "patientId");
     const patient = await db.patient.findFirst({ where: { id: patientId, clinicId: me.clinicId }, include: { anamnesis: true } });
     if (!patient) throw new Error("Cliente não encontrado.");
@@ -45,7 +46,8 @@ export async function saveAnamnesisAction(_: ActionState, fd: FormData): Promise
 /** Prontuário da consulta. Somente o profissional responsável pelo atendimento edita. */
 export async function saveRecordAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    const me = await assertUser(["PROFESSIONAL"]);
+    const me = await assertUser();
+    if (!me.isProvider) throw new Error("Apenas profissionais de saúde registram consultas.");
     const appointmentId = str(fd, "appointmentId");
     const appt = await db.appointment.findFirst({
       where: { id: appointmentId, clinicId: me.clinicId },

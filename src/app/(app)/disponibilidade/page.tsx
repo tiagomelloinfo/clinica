@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { listProviders } from "@/lib/members";
 import { AvailabilityEditor } from "@/components/availability-editor";
 import { Empty, PageHeader } from "@/components/ui";
 
@@ -11,11 +12,7 @@ export default async function AvailabilityPage({ searchParams }: { searchParams:
 
   const professionals =
     user.role === "ADMIN"
-      ? await db.user.findMany({
-          where: { clinicId: user.clinicId, role: "PROFESSIONAL", active: true },
-          select: { id: true, name: true },
-          orderBy: { name: "asc" },
-        })
+      ? await listProviders(user.clinicId)
       : [{ id: user.id, name: user.name }];
 
   const selected = professionals.find((p) => p.id === sp.prof) ?? professionals[0];

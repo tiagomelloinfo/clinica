@@ -56,7 +56,7 @@ model Clinic {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users          User[]
+  memberships    Membership[]
   patients       Patient[]
   services       Service[]
   availabilities Availability[]
@@ -66,33 +66,60 @@ model Clinic {
   transactions   Transaction[]
 }
 
+/// Conta pessoal (independe de clínica). Profissionais de saúde têm perfil próprio.
 model User {
-  id           String   @id @default(cuid())
-  clinicId     String
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         Role
-  specialty    String?
-  registry     String? // CRM, CRO, CREFITO...
-  phone        String?
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  isProfessional Boolean  @default(false) // possui perfil de profissional de saúde
+  specialty      String?
+  registry       String? // CRM, CRO, CREFITO...
+  bio            String?
+  phone          String?
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  clinic                Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  availabilities        Availability[]
-  appointments          Appointment[]   @relation("ProfessionalAppointments")
-  createdAppointments   Appointment[]   @relation("CreatedAppointments")
-  stockMovements        StockMovement[]
-  transactions          Transaction[]
-  anamnesisCreated      Anamnesis[]          @relation("AnamnesisCreatedBy")
-  anamnesisUpdated      Anamnesis[]          @relation("AnamnesisUpdatedBy")
-  recordsCreated        ConsultationRecord[] @relation("RecordCreatedBy")
-  recordsUpdated        ConsultationRecord[] @relation("RecordUpdatedBy")
-  auditLogs             AuditLog[]
+  memberships         Membership[]         @relation("MemberUser")
+  invitesSent         Membership[]         @relation("MemberInvitedBy")
+  availabilities      Availability[]
+  appointments        Appointment[]        @relation("ProfessionalAppointments")
+  createdAppointments Appointment[]        @relation("CreatedAppointments")
+  stockMovements      StockMovement[]
+  transactions        Transaction[]
+  anamnesisCreated    Anamnesis[]          @relation("AnamnesisCreatedBy")
+  anamnesisUpdated    Anamnesis[]          @relation("AnamnesisUpdatedBy")
+  recordsCreated      ConsultationRecord[] @relation("RecordCreatedBy")
+  recordsUpdated      ConsultationRecord[] @relation("RecordUpdatedBy")
+  auditLogs           AuditLog[]
+}
 
-  @@index([clinicId, role])
+enum MembershipStatus {
+  PENDING // convite aguardando aceite do profissional
+  ACTIVE
+  INACTIVE // desvinculado
+}
+
+/// Vínculo de uma conta com uma clínica. Todo acesso a dados da clínica passa por aqui.
+model Membership {
+  id          String           @id @default(cuid())
+  userId      String
+  clinicId    String
+  role        Role
+  attends     Boolean          @default(false) // administrador que também atende pacientes
+  status      MembershipStatus @default(ACTIVE)
+  invitedById String?
+  acceptedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  user      User   @relation("MemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  clinic    Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  invitedBy User?  @relation("MemberInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, clinicId])
+  @@index([clinicId, role, status])
 }
 
 model Patient {

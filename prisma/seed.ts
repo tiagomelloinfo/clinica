@@ -38,10 +38,31 @@ async function main() {
   const clinic = await db.clinic.create({ data: { name: "Clínica Demo Saúde", document: "00.000.000/0001-00", timezone: TZ } });
   const c = clinic.id;
 
-  const admin = await db.user.create({ data: { clinicId: c, name: "Ana Administradora", email: "admin@demo.com", passwordHash, role: "ADMIN" } });
-  const recep = await db.user.create({ data: { clinicId: c, name: "Rita Recepção", email: "recepcao@demo.com", passwordHash, role: "RECEPTIONIST" } });
-  const drCarlos = await db.user.create({ data: { clinicId: c, name: "Dr. Carlos Lima", email: "carlos@demo.com", passwordHash, role: "PROFESSIONAL", specialty: "Clínico geral", registry: "CRM 12345" } });
-  const draBia = await db.user.create({ data: { clinicId: c, name: "Dra. Beatriz Souza", email: "beatriz@demo.com", passwordHash, role: "PROFESSIONAL", specialty: "Fisioterapia", registry: "CREFITO 6789" } });
+  const mk = (name: string, email: string, extra: Partial<Prisma.UserCreateInput> = {}) =>
+    db.user.create({ data: { name, email, passwordHash, ...extra } });
+  const admin = await mk("Ana Administradora", "admin@demo.com");
+  const recep = await mk("Rita Recepção", "recepcao@demo.com");
+  const drCarlos = await mk("Dr. Carlos Lima", "carlos@demo.com", { isProfessional: true, specialty: "Clínico geral", registry: "CRM 12345" });
+  const draBia = await mk("Dra. Beatriz Souza", "beatriz@demo.com", { isProfessional: true, specialty: "Fisioterapia", registry: "CREFITO 6789", bio: "Fisioterapeuta ortopédica." });
+  // Profissional com perfil próprio, ainda sem vínculo com clínica
+  await mk("Dr. Paulo Nunes", "paulo@demo.com", { isProfessional: true, specialty: "Nutrição", registry: "CRN 1111" });
+
+  const link = (userId: string, clinicId: string, role: "ADMIN" | "PROFESSIONAL" | "RECEPTIONIST") =>
+    db.membership.create({ data: { userId, clinicId, role, acceptedAt: new Date() } });
+  await link(admin.id, c, "ADMIN");
+  await link(recep.id, c, "RECEPTIONIST");
+  await link(drCarlos.id, c, "PROFESSIONAL");
+  await link(draBia.id, c, "PROFESSIONAL");
+
+  // Segunda clínica: Beatriz também atende lá; pacientes de uma clínica não aparecem na outra
+  const clinicB = await db.clinic.create({ data: { name: "Clínica Bem-Estar (B)", timezone: TZ } });
+  const adminB = await mk("Bruno Admin B", "adminb@demo.com");
+  await link(adminB.id, clinicB.id, "ADMIN");
+  await link(draBia.id, clinicB.id, "PROFESSIONAL");
+  for (const wd of [2, 4]) {
+    await db.availability.create({ data: { clinicId: clinicB.id, professionalId: draBia.id, weekday: wd, startMinute: 9 * 60, endMinute: 17 * 60 } });
+  }
+  await db.patient.create({ data: { clinicId: clinicB.id, name: "Paciente Exclusivo da Clínica B", phone: "(11) 90000-0000" } });
 
   // Disponibilidade: Carlos seg–sex 08–12 e 14–18; Beatriz seg/qua/sex 09–17
   const avail: Prisma.AvailabilityCreateManyInput[] = [];
@@ -115,7 +136,7 @@ async function main() {
     await db.auditLog.create({
       data: {
         clinicId: c, entity: "APPOINTMENT", entityId: appt.id, action: "Agendou", patientId: patient.id, appointmentId: appt.id,
-        userId: recep.id, userName: recep.name, userRole: recep.role, createdAt: appt.createdAt,
+        userId: recep.id, userName: recep.name, userRole: "RECEPTIONIST", createdAt: appt.createdAt,
         changes: [{ field: "startsAt", label: "Início agendado", from: null, to: startsAt.toISOString() }],
       },
     });
@@ -133,7 +154,7 @@ async function main() {
       await db.auditLog.create({
         data: {
           clinicId: c, entity: "CONSULTATION_RECORD", entityId: rec.id, action: "Registrou a consulta", patientId: patient.id, appointmentId: appt.id,
-          userId: prof.id, userName: prof.name, userRole: prof.role, createdAt: endsAt,
+          userId: prof.id, userName: prof.name, userRole: "PROFESSIONAL", createdAt: endsAt,
           changes: [{ field: "analysis", label: "Análise / avaliação", from: null, to: rec.analysis }],
         },
       });
@@ -161,11 +182,11 @@ async function main() {
   await db.auditLog.create({
     data: {
       clinicId: c, entity: "ANAMNESIS", entityId: a.id, action: "Preencheu a ficha de anamnese", patientId: patients[0].id,
-      userId: drCarlos.id, userName: drCarlos.name, userRole: drCarlos.role,
+      userId: drCarlos.id, userName: drCarlos.name, userRole: "PROFESSIONAL",
       changes: [{ field: "chiefComplaint", label: "Queixa principal", from: null, to: a.chiefComplaint }, { field: "allergies", label: "Alergias", from: null, to: a.allergies }],
     },
   });
-  console.log("Seed concluído. Logins (senha demo1234): admin@demo.com, recepcao@demo.com, carlos@demo.com, beatriz@demo.com");
+  console.log("Seed concluído. Logins (senha demo1234): admin@demo.com, recepcao@demo.com, carlos@demo.com, beatriz@demo.com (2 clínicas), adminb@demo.com (clínica B), paulo@demo.com (sem clínica)");
 }
 
 main().finally(() => db.$disconnect());

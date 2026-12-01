@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { providerMembershipWhere } from "./members";
 import {
   addDays,
   dayRange,
@@ -63,9 +64,10 @@ export async function getFreeSlots(params: {
   const { start, end } = dayRange(date, tz);
   const [avails, appts] = await Promise.all([
     db.availability.findMany({ where: { clinicId, professionalId, weekday: weekdayOf(date) } }),
+    // compromissos do profissional em QUALQUER clínica ocupam o horário (sem expor dados de outras clínicas)
     db.appointment.findMany({
+      select: { startsAt: true, endsAt: true },
       where: {
-        clinicId,
         professionalId,
         status: { in: [...BUSY_STATUSES] },
         startsAt: { lt: end },
@@ -89,25 +91,33 @@ export async function getFreeSlots(params: {
   return slots;
 }
 
-/** Verifica conflito com outro agendamento do mesmo profissional */
-export async function hasConflict(params: {
+/**
+ * Verifica conflito com outro compromisso do mesmo profissional, em qualquer clínica.
+ * Retorna "same" (nesta clínica), "other" (em outra clínica — sem detalhes) ou null.
+ */
+export async function findConflict(params: {
   clinicId: string;
   professionalId: string;
   startsAt: Date;
   endsAt: Date;
   ignoreAppointmentId?: string;
-}) {
-  const count = await db.appointment.count({
-    where: {
-      clinicId: params.clinicId,
-      professionalId: params.professionalId,
-      status: { in: [...BUSY_STATUSES] },
-      startsAt: { lt: params.endsAt },
-      endsAt: { gt: params.startsAt },
-      ...(params.ignoreAppointmentId ? { id: { not: params.ignoreAppointmentId } } : {}),
-    },
-  });
-  return count > 0;
+}): Promise<"same" | "other" | null> {
+  const base = {
+    professionalId: params.professionalId,
+    status: { in: [...BUSY_STATUSES] },
+    startsAt: { lt: params.endsAt },
+    endsAt: { gt: params.startsAt },
+    ...(params.ignoreAppointmentId ? { id: { not: params.ignoreAppointmentId } } : {}),
+  };
+  if (await db.appointment.count({ where: { ...base, clinicId: params.clinicId } })) return "same";
+  if (await db.appointment.count({ where: base })) return "other";
+  return null;
+}
+
+export function conflictMessage(kind: "same" | "other") {
+  return kind === "same"
+    ? "O profissional já possui um agendamento nesse horário."
+    : "O profissional tem um compromisso em outra clínica nesse horário.";
 }
 
 export type HoursRow = {
@@ -146,12 +156,11 @@ export async function hoursReport(params: {
 
   const professionals = await db.user.findMany({
     where: {
-      clinicId,
-      role: "PROFESSIONAL",
+      memberships: { some: providerMembershipWhere(clinicId) },
       ...(params.professionalId ? { id: params.professionalId } : {}),
     },
     include: {
-      availabilities: true,
+      availabilities: { where: { clinicId } },
       appointments: {
         where: {
           clinicId,

@@ -96,8 +96,8 @@ export default async function PatientPage({
             <p className="text-xs text-amber-700">Ainda não preenchida.</p>
           )}
         </div>
-        {user.role === "ADMIN" && <p className="mb-3 text-xs text-slate-500">Somente leitura: apenas profissionais de saúde editam a anamnese.</p>}
-        <AnamnesisForm patientId={patient.id} anamnesis={a ?? null} readOnly={user.role !== "PROFESSIONAL"} />
+        {!user.isProvider && <p className="mb-3 text-xs text-slate-500">Somente leitura: apenas profissionais de saúde editam a anamnese.</p>}
+        <AnamnesisForm patientId={patient.id} anamnesis={a ?? null} readOnly={!user.isProvider} />
       </section>
     );
   }

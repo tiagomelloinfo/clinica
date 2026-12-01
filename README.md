@@ -8,7 +8,9 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 
 | Módulo | O que faz |
 |---|---|
-| **Clínica / Equipe** | Cadastro da clínica cria automaticamente o **administrador**. O admin cadastra funcionários com perfis *Administrador*, *Profissional de saúde* ou *Atendente*. O sistema impede remover/rebaixar/desativar o último administrador ativo. |
+| **Contas e perfis** | Cada pessoa tem uma **conta própria, independente de clínica**. Profissionais de saúde têm perfil (especialidade, registro no conselho, apresentação) e podem se cadastrar sem estar em nenhuma clínica. |
+| **Vínculos com clínicas** | O acesso a uma clínica é feito por **vínculo** (perfil *Administrador*, *Profissional de saúde* ou *Atendente*). Uma conta pode ter vínculos com várias clínicas e escolhe em qual está atuando (“Minhas clínicas”). Se o e-mail já tem conta, a clínica envia um **convite** que precisa ser aceito; senão, a conta é criada já vinculada. Quem cria uma clínica vira seu administrador (e pode marcar que também atende). A clínica sempre mantém ao menos um administrador ativo. |
+| **Isolamento entre clínicas** | Clientes, agenda, prontuários, estoque e caixa pertencem à clínica. Tudo é lido e gravado **somente no contexto da clínica ativa**, e o vínculo é revalidado no banco a cada requisição: pacientes da clínica A nunca aparecem na clínica B, nem por link direto. Ao desvincular alguém, o acesso some na hora. Para um profissional em várias clínicas, compromissos em outra clínica só bloqueiam o horário (sem expor paciente ou clínica), e a disponibilidade não pode se sobrepor entre clínicas. |
 | **Disponibilidade** | Cada profissional informa sua grade semanal (várias faixas por dia, ex.: 08–12 e 14–18). O admin pode editar a de qualquer profissional. |
 | **Agenda** | Visão diária (todos os profissionais lado a lado) ou semanal (um profissional). Mostra a disponibilidade, os agendamentos por status e os horários livres clicáveis. O profissional vê só a própria agenda; atendente e admin veem a de todos. Ao agendar, o sistema sugere horários livres e bloqueia conflitos (permite “encaixe” fora da grade). |
 | **Ficha de anamnese** | Uma por cliente: queixa principal, história da doença atual, antecedentes pessoais e familiares, cirurgias, alergias, medicamentos, hábitos e observações. Editada por profissionais de saúde. |
@@ -57,7 +59,16 @@ npm run db:seed           # opcional: dados de demonstração
 npm run dev
 ```
 
-Logins do seed (senha `demo1234`): `admin@demo.com`, `recepcao@demo.com`, `carlos@demo.com`, `beatriz@demo.com`.
+Logins do seed (senha `demo1234`):
+
+| E-mail | Situação |
+|---|---|
+| `admin@demo.com` | Administradora da Clínica Demo Saúde |
+| `recepcao@demo.com` | Atendente da Clínica Demo Saúde |
+| `carlos@demo.com` | Profissional da Clínica Demo Saúde |
+| `beatriz@demo.com` | Profissional vinculada a **duas** clínicas (Demo Saúde e Bem-Estar) |
+| `adminb@demo.com` | Administrador da Clínica Bem-Estar (B), que tem um paciente exclusivo |
+| `paulo@demo.com` | Profissional com perfil, **sem vínculo** com clínica |
 
 ## Deploy na Vercel
 
@@ -68,13 +79,13 @@ Logins do seed (senha `demo1234`): `admin@demo.com`, `recepcao@demo.com`, `carlo
    - `DIRECT_URL` — URL direta (sem pooler), usada nas migrações
    - `SESSION_SECRET` — string aleatória com 32+ caracteres
 4. Deploy. O script `vercel-build` roda `prisma generate && prisma migrate deploy && next build`, então as migrações são aplicadas automaticamente.
-5. Acesse `/cadastro` para criar a primeira clínica e o administrador.
+5. Acesse `/cadastro` para criar a primeira conta (e, se quiser, a primeira clínica).
 
 ## Estrutura
 
 ```
-prisma/schema.prisma        modelo de dados (Clinic, User, Patient, Service, Availability,
-                            Appointment, Product, StockMovement, Transaction)
+prisma/schema.prisma        modelo de dados (User = conta, Membership = vínculo com clínica, Clinic,
+                            Patient, Anamnesis, Appointment, ConsultationRecord, AuditLog, ...)
 src/proxy.ts                redireciona para /login sem cookie de sessão
 src/lib/                    auth/sessão, cálculo de agenda e horas, datas/fuso, formatação
 src/app/actions/            server actions (toda escrita valida clínica e perfil do usuário)

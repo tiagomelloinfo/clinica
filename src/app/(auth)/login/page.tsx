@@ -3,12 +3,13 @@ import { redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Field } from "@/components/ui";
 import { loginAction } from "@/app/actions/auth";
-import { getCurrentUser } from "@/lib/auth";
+import { getAccount, getCurrentUser } from "@/lib/auth";
 
 export const metadata = { title: "Entrar" };
 
 export default async function LoginPage() {
   if (await getCurrentUser()) redirect("/dashboard");
+  if (await getAccount()) redirect("/clinicas");
   return (
     <div className="card">
       <h1 className="mb-4 text-lg font-semibold">Entrar</h1>
@@ -22,7 +23,7 @@ export default async function LoginPage() {
         <SubmitButton className="btn-primary w-full">Entrar</SubmitButton>
       </ActionForm>
       <p className="mt-4 text-center text-sm text-slate-500">
-        Nova clínica? <Link href="/cadastro" className="link">Cadastre-se</Link>
+        Não tem conta? <Link href="/cadastro" className="link">Cadastre-se</Link>
       </p>
     </div>
   );

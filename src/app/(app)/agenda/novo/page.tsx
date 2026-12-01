@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { listProviders } from "@/lib/members";
 import { AppointmentForm } from "@/components/appointment-form";
 import { PageHeader, Empty } from "@/components/ui";
 import { toNumber } from "@/lib/format";
@@ -16,11 +17,7 @@ export default async function NewAppointmentPage({
   const user = await requireUser();
   const sp = await searchParams;
   const [professionals, patients, services] = await Promise.all([
-    db.user.findMany({
-      where: { clinicId: user.clinicId, role: "PROFESSIONAL", active: true, ...(user.role === "PROFESSIONAL" ? { id: user.id } : {}) },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
+    listProviders(user.clinicId, user.role === "PROFESSIONAL" ? user.id : undefined),
     db.patient.findMany({ where: { clinicId: user.clinicId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.service.findMany({ where: { clinicId: user.clinicId, active: true }, orderBy: { name: "asc" } }),
   ]);
@@ -39,7 +36,7 @@ export default async function NewAppointmentPage({
       ) : (
         <div className="card">
           <AppointmentForm
-            professionals={professionals}
+            professionals={professionals.map((p) => ({ id: p.id, name: p.name }))}
             patients={patients}
             services={services.map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: toNumber(s.price) }))}
             defaults={{

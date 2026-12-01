@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Role } from "@prisma/client";
 import { Nav, type NavItem } from "@/components/nav";
 import { requireUser, ROLE_LABEL } from "@/lib/auth";
@@ -14,7 +15,6 @@ const NAV: (NavItem & { roles?: Role[] })[] = [
   { href: "/servicos", label: "Serviços", roles: ["ADMIN"] },
   { href: "/equipe", label: "Equipe", roles: ["ADMIN"] },
   { href: "/configuracoes", label: "Clínica", roles: ["ADMIN"] },
-  { href: "/conta", label: "Minha conta" },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -33,10 +33,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav items={items} />
         <div className="mt-4 border-t border-slate-200 pt-4 lg:mt-auto">
           <p className="truncate text-sm font-medium">{user.name}</p>
-          <p className="text-xs text-slate-500">{ROLE_LABEL[user.role]}</p>
-          <form action={logoutAction} className="mt-2">
-            <button className="text-xs font-medium text-rose-600 hover:underline">Sair</button>
-          </form>
+          <p className="text-xs text-slate-500">{ROLE_LABEL[user.role]}{user.isProvider && user.role === "ADMIN" ? " · atende" : ""}</p>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium">
+            <Link href="/perfil" className="text-slate-600 hover:underline">Meu perfil</Link>
+            <Link href="/clinicas" className="text-slate-600 hover:underline">Trocar clínica</Link>
+            <form action={logoutAction}><button className="text-rose-600 hover:underline">Sair</button></form>
+          </div>
         </div>
       </aside>
       <main className="min-w-0 flex-1 p-4 lg:p-8">{children}</main>

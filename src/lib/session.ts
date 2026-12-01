@@ -1,15 +1,14 @@
 import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import type { Role } from "@prisma/client";
 
 export const SESSION_COOKIE = "clinica_session";
 const MAX_AGE = 60 * 60 * 24 * 7; // 7 dias
 
 export type SessionPayload = {
   userId: string;
-  clinicId: string;
-  role: Role;
+  /** clínica ativa; o vínculo é revalidado no banco a cada requisição */
+  clinicId?: string | null;
 };
 
 function key() {
