@@ -26,6 +26,7 @@ export function parseDecimal(input: FormDataEntryValue | null, field = "valor"):
 export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   SCHEDULED: "Agendado",
   CONFIRMED: "Confirmado",
+  IN_PROGRESS: "Em atendimento",
   COMPLETED: "Atendido",
   CANCELED: "Cancelado",
   NO_SHOW: "Faltou",
@@ -34,6 +35,7 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
 export const STATUS_COLOR: Record<AppointmentStatus, string> = {
   SCHEDULED: "bg-sky-100 text-sky-800 border-sky-300",
   CONFIRMED: "bg-indigo-100 text-indigo-800 border-indigo-300",
+  IN_PROGRESS: "bg-violet-100 text-violet-800 border-violet-300",
   COMPLETED: "bg-emerald-100 text-emerald-800 border-emerald-300",
   CANCELED: "bg-slate-100 text-slate-500 border-slate-300 line-through",
   NO_SHOW: "bg-amber-100 text-amber-800 border-amber-300",

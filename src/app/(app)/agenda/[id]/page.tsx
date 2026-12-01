@@ -1,19 +1,43 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { AppointmentStatus } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { AppointmentTimeline } from "@/components/appointment-timeline";
+import { AuditTrail } from "@/components/audit-trail";
+import { RecordForm } from "@/components/clinical-forms";
 import { Badge, Field, PageHeader } from "@/components/ui";
-import { setStatusAction, rescheduleAction, registerPaymentAction } from "@/app/actions/appointments";
+import { setStatusAction, rescheduleAction, registerPaymentAction, setTimesAction, updatePriceAction } from "@/app/actions/appointments";
 import { addMovementAction } from "@/app/actions/stock";
+import { canReadClinical } from "@/lib/audit";
 import { money, qty, PAYMENT_LABEL, STATUS_COLOR, STATUS_LABEL, toNumber } from "@/lib/format";
-import { formatDateBR, formatDateTimeBR, formatMinutes, isoDateOf, minuteOfDay, weekdayOf, WEEKDAYS } from "@/lib/time";
+import { formatDateBR, formatDateTimeBR, formatMinutes, isoDateOf, minuteOfDay, toDateTimeLocal, weekdayOf, WEEKDAYS } from "@/lib/time";
 
 export const metadata = { title: "Agendamento" };
+
+type Btn = { status: AppointmentStatus; label: string; style: string; clinicalOnly?: boolean };
+
+function statusButtons(current: AppointmentStatus): Btn[] {
+  const confirm: Btn = { status: "CONFIRMED", label: "Confirmar comparecimento", style: "btn-secondary" };
+  const start: Btn = { status: "IN_PROGRESS", label: "Iniciar consulta", style: "btn-primary", clinicalOnly: true };
+  const finish: Btn = { status: "COMPLETED", label: "Finalizar consulta", style: "btn-primary", clinicalOnly: true };
+  const noShow: Btn = { status: "NO_SHOW", label: "Cliente faltou", style: "btn-secondary" };
+  const back: Btn = { status: "SCHEDULED", label: "Voltar para agendado", style: "btn-secondary" };
+  switch (current) {
+    case "SCHEDULED": return [confirm, start, noShow];
+    case "CONFIRMED": return [start, noShow, back];
+    case "IN_PROGRESS": return [finish, { ...confirm, label: "Voltar para confirmado" }];
+    case "COMPLETED": return [{ ...start, label: "Reabrir consulta", style: "btn-secondary" }];
+    case "CANCELED":
+    case "NO_SHOW": return [{ ...back, label: "Reativar agendamento" }];
+  }
+}
 
 export default async function AppointmentPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  const clinical = canReadClinical(user.role);
   const appt = await db.appointment.findFirst({
     where: { id, clinicId: user.clinicId, ...(user.role === "PROFESSIONAL" ? { professionalId: user.id } : {}) },
     include: {
@@ -21,16 +45,24 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
       professional: { select: { name: true, specialty: true } },
       service: true,
       createdBy: { select: { name: true } },
-      transactions: { orderBy: { occurredAt: "asc" } },
+      record: { include: { createdBy: { select: { name: true } }, updatedBy: { select: { name: true } } } },
+      transactions: { orderBy: { occurredAt: "asc" }, include: { user: { select: { name: true } } } },
       stockMovements: { include: { product: true }, orderBy: { occurredAt: "asc" } },
     },
   });
   if (!appt) notFound();
 
-  const products = await db.product.findMany({
-    where: { clinicId: user.clinicId, active: true },
-    orderBy: { name: "asc" },
-  });
+  const [products, auditEntries] = await Promise.all([
+    db.product.findMany({ where: { clinicId: user.clinicId, active: true }, orderBy: { name: "asc" } }),
+    db.auditLog.findMany({
+      where: {
+        clinicId: user.clinicId,
+        appointmentId: appt.id,
+        ...(clinical ? {} : { entity: { in: ["APPOINTMENT", "PAYMENT"] } }),
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
   const tz = user.timezone;
   const date = isoDateOf(appt.startsAt, tz);
@@ -41,22 +73,26 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
     .filter((m) => m.type === "USAGE" || m.type === "ADJUSTMENT_OUT")
     .reduce((s, m) => s + toNumber(m.totalCost), 0);
   const canPay = user.role !== "PROFESSIONAL";
-
-  const statusButtons = (["CONFIRMED", "COMPLETED", "NO_SHOW", "CANCELED", "SCHEDULED"] as const).filter((s) => s !== appt.status);
+  const isOwner = user.role === "PROFESSIONAL" && appt.professionalId === user.id;
+  const recordWritable = isOwner && appt.status !== "CANCELED" && appt.status !== "NO_SHOW";
+  const buttons = statusButtons(appt.status).filter((b) => !b.clinicalOnly || user.role !== "RECEPTIONIST");
+  const canCancel = !["CANCELED", "COMPLETED"].includes(appt.status);
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-6xl">
       <PageHeader
         title={appt.patient.name}
         subtitle={
           <>
             {WEEKDAYS[weekdayOf(date)]}, {formatDateBR(date)} · {formatMinutes(start)}–{formatMinutes(start + duration)} ·{" "}
             {appt.professional.name}
+            {appt.service ? ` · ${appt.service.name}` : ""}
           </>
         }
         actions={
           <>
             <Badge className={STATUS_COLOR[appt.status]}>{STATUS_LABEL[appt.status]}</Badge>
+            <Link href={`/pacientes/${appt.patientId}`} className="btn-secondary">Ficha do cliente</Link>
             <Link href={`/agenda?date=${date}`} className="btn-secondary">Voltar à agenda</Link>
           </>
         }
@@ -65,28 +101,53 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <section className="card">
-            <h2 className="mb-3 font-semibold">Detalhes</h2>
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="label">Serviço</dt><dd>{appt.service?.name ?? "—"}</dd></div>
-              <div><dt className="label">Valor previsto</dt><dd>{money(appt.price)}</dd></div>
-              <div><dt className="label">Cliente</dt><dd><Link className="link" href={`/pacientes/${appt.patientId}`}>{appt.patient.name}</Link></dd></div>
-              <div><dt className="label">Telefone</dt><dd>{appt.patient.phone ?? "—"}</dd></div>
-              <div><dt className="label">Agendado por</dt><dd>{appt.createdBy?.name ?? "—"}</dd></div>
-              <div><dt className="label">Criado em</dt><dd>{formatDateTimeBR(appt.createdAt, tz)}</dd></div>
-              {appt.notes && <div className="col-span-2"><dt className="label">Observações</dt><dd className="whitespace-pre-wrap">{appt.notes}</dd></div>}
-            </dl>
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-              {statusButtons.map((s) => (
-                <ActionForm key={s} action={setStatusAction}>
+            <h2 className="mb-3 font-semibold">Agendamento</h2>
+            <AppointmentTimeline appt={appt} tz={tz} createdByName={appt.createdBy?.name} />
+            {appt.notes && (
+              <p className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm"><span className="label">Observações</span>{appt.notes}</p>
+            )}
+            <div className="mt-4 flex flex-wrap items-start gap-2 border-t border-slate-100 pt-4">
+              {buttons.map((b) => (
+                <ActionForm key={b.label} action={setStatusAction}>
                   <input type="hidden" name="id" value={appt.id} />
-                  <input type="hidden" name="status" value={s} />
-                  <SubmitButton className={s === "COMPLETED" ? "btn-primary" : s === "CANCELED" ? "btn-danger" : "btn-secondary"}>
-                    {{ CONFIRMED: "Confirmar", COMPLETED: "Marcar como atendido", NO_SHOW: "Cliente faltou", CANCELED: "Cancelar", SCHEDULED: "Voltar para agendado" }[s]}
-                  </SubmitButton>
+                  <input type="hidden" name="status" value={b.status} />
+                  <SubmitButton className={b.style}>{b.label}</SubmitButton>
                 </ActionForm>
               ))}
+              {canCancel && (
+                <details className="relative">
+                  <summary className="btn-danger list-none">Cancelar…</summary>
+                  <ActionForm action={setStatusAction} className="absolute z-30 mt-2 w-72 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+                    <input type="hidden" name="id" value={appt.id} />
+                    <input type="hidden" name="status" value="CANCELED" />
+                    <Field label="Motivo (opcional)"><input name="cancelReason" className="input" /></Field>
+                    <SubmitButton className="btn-danger w-full">Confirmar cancelamento</SubmitButton>
+                  </ActionForm>
+                </details>
+              )}
             </div>
           </section>
+
+          {clinical && (
+            <section className="card">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-semibold">Registro da consulta</h2>
+                {appt.record && (
+                  <p className="text-xs text-slate-500">
+                    Criado por {appt.record.createdBy?.name ?? "—"} em {formatDateTimeBR(appt.record.createdAt, tz)} · última edição por{" "}
+                    {appt.record.updatedBy?.name ?? "—"} em {formatDateTimeBR(appt.record.updatedAt, tz)}
+                  </p>
+                )}
+              </div>
+              {!recordWritable && !appt.record ? (
+                <p className="text-sm text-slate-500">
+                  {isOwner ? "Consulta cancelada ou com falta — sem registro." : "Nenhum registro feito pelo profissional."}
+                </p>
+              ) : (
+                <RecordForm appointmentId={appt.id} record={appt.record} readOnly={!recordWritable} />
+              )}
+            </section>
+          )}
 
           <section className="card">
             <h2 className="mb-1 font-semibold">Insumos utilizados</h2>
@@ -116,47 +177,92 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
                     ))}
                   </select>
                 </Field>
-                <Field label="Quantidade">
-                  <input name="quantity" inputMode="decimal" required className="input" />
-                </Field>
+                <Field label="Quantidade"><input name="quantity" inputMode="decimal" required className="input" /></Field>
                 <SubmitButton className="btn-secondary">Registrar uso</SubmitButton>
               </ActionForm>
             ) : (
               <p className="text-sm text-slate-500">Nenhum produto cadastrado no estoque.</p>
             )}
           </section>
+
+          <section className="card">
+            <h2 className="mb-3 font-semibold">Histórico de alterações</h2>
+            <AuditTrail entries={auditEntries} tz={tz} />
+          </section>
         </div>
 
         <div className="space-y-6">
           <section className="card">
-            <h2 className="mb-3 font-semibold">Financeiro do atendimento</h2>
+            <h2 className="mb-3 font-semibold">Pagamento</h2>
             <dl className="space-y-1 text-sm">
-              <div className="flex justify-between"><dt>Valor previsto</dt><dd>{money(appt.price)}</dd></div>
+              <div className="flex justify-between"><dt>Valor da consulta</dt><dd>{money(appt.price)}</dd></div>
               <div className="flex justify-between"><dt>Recebido</dt><dd className="text-emerald-700">{money(paid)}</dd></div>
-              <div className="flex justify-between"><dt>Custo de insumos</dt><dd className="text-rose-700">{money(supplyCost)}</dd></div>
-              <div className="flex justify-between border-t border-slate-100 pt-1 font-semibold"><dt>Margem</dt><dd>{money(paid - supplyCost)}</dd></div>
+              <div className="flex justify-between"><dt>Em aberto</dt><dd className="text-amber-700">{money(Math.max(0, toNumber(appt.price) - paid))}</dd></div>
+              {user.role === "ADMIN" && (
+                <>
+                  <div className="flex justify-between"><dt>Custo de insumos</dt><dd className="text-rose-700">{money(supplyCost)}</dd></div>
+                  <div className="flex justify-between border-t border-slate-100 pt-1 font-semibold"><dt>Margem</dt><dd>{money(paid - supplyCost)}</dd></div>
+                </>
+              )}
             </dl>
             {appt.transactions.length > 0 && (
-              <ul className="mt-3 space-y-1 text-xs text-slate-500">
+              <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">
                 {appt.transactions.map((t) => (
-                  <li key={t.id}>{formatDateTimeBR(t.occurredAt, tz)} · {PAYMENT_LABEL[t.paymentMethod]} · {money(t.amount)}</li>
+                  <li key={t.id}>
+                    <span className="font-mono">{formatDateTimeBR(t.occurredAt, tz)}</span> · {PAYMENT_LABEL[t.paymentMethod]} · <strong>{money(t.amount)}</strong>
+                    {t.user && <span className="text-slate-400"> · por {t.user.name}</span>}
+                  </li>
                 ))}
               </ul>
             )}
             {canPay && (
-              <ActionForm action={registerPaymentAction} resetOnSuccess className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-                <input type="hidden" name="id" value={appt.id} />
-                <Field label="Valor recebido (R$)">
-                  <input name="amount" inputMode="decimal" defaultValue={Math.max(0, toNumber(appt.price) - paid).toFixed(2).replace(".", ",")} className="input" required />
-                </Field>
-                <Field label="Forma de pagamento">
-                  <select name="paymentMethod" className="input">
-                    {Object.entries(PAYMENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </Field>
-                <SubmitButton>Registrar pagamento</SubmitButton>
-              </ActionForm>
+              <>
+                <ActionForm action={updatePriceAction} className="mt-4 flex items-end gap-2 border-t border-slate-100 pt-4">
+                  <input type="hidden" name="id" value={appt.id} />
+                  <Field label="Valor da consulta (R$)" className="flex-1">
+                    <input name="price" inputMode="decimal" defaultValue={toNumber(appt.price).toFixed(2).replace(".", ",")} className="input" required />
+                  </Field>
+                  <SubmitButton className="btn-secondary">Salvar</SubmitButton>
+                </ActionForm>
+                <ActionForm action={registerPaymentAction} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+                  <input type="hidden" name="id" value={appt.id} />
+                  <Field label="Valor pago (R$)">
+                    <input name="amount" inputMode="decimal" defaultValue={Math.max(0, toNumber(appt.price) - paid).toFixed(2).replace(".", ",")} className="input" required />
+                  </Field>
+                  <Field label="Método de pagamento">
+                    <select name="paymentMethod" className="input" defaultValue="PIX">
+                      {Object.entries(PAYMENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Data e hora do pagamento">
+                    <input name="paidAt" type="datetime-local" defaultValue={toDateTimeLocal(new Date(), tz)} className="input" required />
+                  </Field>
+                  <SubmitButton>Registrar pagamento</SubmitButton>
+                </ActionForm>
+              </>
             )}
+          </section>
+
+          <section className="card">
+            <h2 className="mb-1 font-semibold">Corrigir horários</h2>
+            <p className="mb-3 text-xs text-slate-500">Os botões de status registram a hora automaticamente. Use aqui só para corrigir.</p>
+            <ActionForm action={setTimesAction} className="space-y-3">
+              <input type="hidden" name="id" value={appt.id} />
+              <Field label="Confirmação de comparecimento">
+                <input type="datetime-local" name="confirmedAt" defaultValue={toDateTimeLocal(appt.confirmedAt, tz)} className="input" />
+              </Field>
+              {user.role !== "RECEPTIONIST" && (
+                <>
+                  <Field label="Início da consulta">
+                    <input type="datetime-local" name="startedAt" defaultValue={toDateTimeLocal(appt.startedAt, tz)} className="input" />
+                  </Field>
+                  <Field label="Fim da consulta">
+                    <input type="datetime-local" name="endedAt" defaultValue={toDateTimeLocal(appt.endedAt, tz)} className="input" />
+                  </Field>
+                </>
+              )}
+              <SubmitButton className="btn-secondary">Salvar horários</SubmitButton>
+            </ActionForm>
           </section>
 
           <section className="card">

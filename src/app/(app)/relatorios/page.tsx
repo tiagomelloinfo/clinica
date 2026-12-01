@@ -110,7 +110,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
       )}
       <p className="mt-4 text-xs text-slate-500">
         Como é calculado: <strong>Disponível</strong> vem da disponibilidade semanal cadastrada pelo profissional.{" "}
-        <strong>Atendido</strong> soma a duração dos agendamentos marcados como “Atendido”. <strong>Ocioso</strong> é o tempo de
+        <strong>Atendido</strong> soma a duração dos agendamentos marcados como “Atendido” (usando o início e fim reais da consulta quando registrados). <strong>Ocioso</strong> é o tempo de
         disponibilidade já transcorrido em que não houve atendimento (faltas e horários vagos contam como ociosos). A ocupação é
         atendido dentro da disponibilidade ÷ disponibilidade transcorrida.
       </p>

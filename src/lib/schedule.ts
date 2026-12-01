@@ -16,7 +16,7 @@ import {
 } from "./time";
 
 /** Status que ocupam horário na agenda */
-export const BUSY_STATUSES = ["SCHEDULED", "CONFIRMED", "COMPLETED"] as const;
+export const BUSY_STATUSES = ["SCHEDULED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"] as const;
 
 type Avail = { weekday: number; startMinute: number; endMinute: number };
 
@@ -157,7 +157,7 @@ export async function hoursReport(params: {
           clinicId,
           startsAt: { lt: rangeEnd },
           endsAt: { gt: rangeStart },
-          status: { in: ["SCHEDULED", "CONFIRMED", "COMPLETED", "NO_SHOW"] },
+          status: { in: ["SCHEDULED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"] },
         },
       },
     },
@@ -176,8 +176,11 @@ export async function hoursReport(params: {
     let appointmentsNoShow = 0;
 
     for (const a of p.appointments) {
-      const s = Math.max(a.startsAt.getTime(), rangeStart.getTime());
-      const e = Math.min(a.endsAt.getTime(), rangeEnd.getTime());
+      // Para consultas realizadas, usa o horário real (início/fim) quando registrado
+      const realStart = a.status === "COMPLETED" && a.startedAt && a.endedAt ? a.startedAt : a.startsAt;
+      const realEnd = a.status === "COMPLETED" && a.startedAt && a.endedAt ? a.endedAt : a.endsAt;
+      const s = Math.max(realStart.getTime(), rangeStart.getTime());
+      const e = Math.min(realEnd.getTime(), rangeEnd.getTime());
       const minutes = Math.max(0, (e - s) / 60000);
       if (a.status === "COMPLETED") {
         attendedMin += minutes;

@@ -7,6 +7,7 @@ import { assertUser } from "@/lib/auth";
 import { run, str, type ActionState } from "@/lib/forms";
 import { PAYMENT_LABEL, parseDecimal } from "@/lib/format";
 import { localToInstant, parseHHMM } from "@/lib/time";
+import { audit } from "@/lib/audit";
 
 export async function createTransactionAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
@@ -40,7 +41,25 @@ export async function deleteTransactionAction(_: ActionState, fd: FormData): Pro
     const id = str(fd, "id");
     const t = await db.transaction.findFirst({ where: { id, clinicId: me.clinicId } });
     if (!t) throw new Error("Lançamento não encontrado.");
-    await db.transaction.delete({ where: { id } });
+    await db.$transaction(async (tx) => {
+      await tx.transaction.delete({ where: { id } });
+      if (t.appointmentId) {
+        const appt = await tx.appointment.findUnique({ where: { id: t.appointmentId }, select: { patientId: true } });
+        await audit(tx, {
+          user: me,
+          entity: "PAYMENT",
+          entityId: t.id,
+          action: "Excluiu pagamento",
+          changes: [
+            { field: "amount", label: "Valor", from: t.amount.toFixed(2), to: null },
+            { field: "paymentMethod", label: "Forma de pagamento", from: PAYMENT_LABEL[t.paymentMethod], to: null },
+            { field: "paidAt", label: "Pago em", from: t.occurredAt.toISOString(), to: null },
+          ],
+          patientId: appt?.patientId,
+          appointmentId: t.appointmentId,
+        });
+      }
+    });
     revalidatePath("/financeiro");
     return "Lançamento excluído.";
   });

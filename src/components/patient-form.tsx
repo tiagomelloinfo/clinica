@@ -25,7 +25,7 @@ export function PatientForm({ patient }: { patient?: P }) {
       </Field>
       <Field label="Telefone"><input name="phone" defaultValue={patient?.phone ?? ""} className="input" /></Field>
       <Field label="E-mail"><input name="email" type="email" defaultValue={patient?.email ?? ""} className="input" /></Field>
-      <Field label="Observações" className="sm:col-span-2">
+      <Field label="Observações administrativas (não clínicas)" className="sm:col-span-2">
         <textarea name="notes" rows={3} defaultValue={patient?.notes ?? ""} className="input" />
       </Field>
       <div className="sm:col-span-2"><SubmitButton>Salvar</SubmitButton></div>

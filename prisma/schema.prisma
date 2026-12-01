@@ -17,6 +17,7 @@ enum Role {
 enum AppointmentStatus {
   SCHEDULED
   CONFIRMED
+  IN_PROGRESS
   COMPLETED
   CANCELED
   NO_SHOW
@@ -85,6 +86,11 @@ model User {
   createdAppointments   Appointment[]   @relation("CreatedAppointments")
   stockMovements        StockMovement[]
   transactions          Transaction[]
+  anamnesisCreated      Anamnesis[]          @relation("AnamnesisCreatedBy")
+  anamnesisUpdated      Anamnesis[]          @relation("AnamnesisUpdatedBy")
+  recordsCreated        ConsultationRecord[] @relation("RecordCreatedBy")
+  recordsUpdated        ConsultationRecord[] @relation("RecordUpdatedBy")
+  auditLogs             AuditLog[]
 
   @@index([clinicId, role])
 }
@@ -101,10 +107,89 @@ model Patient {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic       Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   appointments Appointment[]
+  anamnesis    Anamnesis?
+  records      ConsultationRecord[]
 
   @@index([clinicId, name])
+}
+
+/// Ficha de anamnese do paciente (uma por paciente, versionada via AuditLog)
+model Anamnesis {
+  id              String   @id @default(cuid())
+  clinicId        String
+  patientId       String   @unique
+  chiefComplaint  String? // queixa principal
+  currentIllness  String? // história da doença atual
+  medicalHistory  String? // antecedentes pessoais / doenças prévias
+  surgicalHistory String? // cirurgias e internações
+  familyHistory   String? // antecedentes familiares
+  allergies       String?
+  medications     String? // medicamentos em uso
+  habits          String? // tabagismo, álcool, atividade física, sono, alimentação
+  notes           String?
+  createdAt       DateTime @default(now())
+  createdById     String?
+  updatedAt       DateTime @updatedAt
+  updatedById     String?
+
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("AnamnesisCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?   @relation("AnamnesisUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId])
+}
+
+/// Prontuário de uma consulta: análise, tratamento, receita e indicação
+model ConsultationRecord {
+  id            String   @id @default(cuid())
+  clinicId      String
+  appointmentId String   @unique
+  patientId     String
+  analysis      String? // análise / avaliação / diagnóstico
+  treatment     String? // tratamento / conduta
+  prescription  String? // receita
+  referral      String? // indicação / encaminhamento / orientações
+  createdAt     DateTime @default(now())
+  createdById   String?
+  updatedAt     DateTime @updatedAt
+  updatedById   String?
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  createdBy   User?       @relation("RecordCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?       @relation("RecordUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, patientId])
+}
+
+enum AuditEntity {
+  ANAMNESIS
+  CONSULTATION_RECORD
+  APPOINTMENT
+  PAYMENT
+}
+
+/// Trilha de auditoria: toda inserção/alteração com data, hora e autor
+model AuditLog {
+  id            String      @id @default(cuid())
+  clinicId      String
+  entity        AuditEntity
+  entityId      String
+  action        String // ex.: "Criou", "Alterou", "Confirmou"
+  changes       Json // [{ field, label, from, to }]
+  patientId     String?
+  appointmentId String?
+  userId        String?
+  userName      String // nome no momento da alteração
+  userRole      Role
+  createdAt     DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, patientId, createdAt])
+  @@index([clinicId, appointmentId, createdAt])
 }
 
 model Service {
@@ -148,8 +233,14 @@ model Appointment {
   price          Decimal           @default(0) @db.Decimal(12, 2)
   notes          String?
   createdById    String?
-  createdAt      DateTime          @default(now())
+  createdAt      DateTime          @default(now()) // data em que foi agendado
   updatedAt      DateTime          @updatedAt
+  confirmedAt    DateTime? // confirmação de comparecimento
+  canceledAt     DateTime?
+  cancelReason   String?
+  noShowAt       DateTime?
+  startedAt      DateTime? // início real da consulta
+  endedAt        DateTime? // fim real da consulta
 
   clinic         Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   professional   User            @relation("ProfessionalAppointments", fields: [professionalId], references: [id])
@@ -158,6 +249,7 @@ model Appointment {
   createdBy      User?           @relation("CreatedAppointments", fields: [createdById], references: [id], onDelete: SetNull)
   stockMovements StockMovement[]
   transactions   Transaction[]
+  record         ConsultationRecord?
 
   @@index([clinicId, startsAt])
   @@index([professionalId, startsAt])

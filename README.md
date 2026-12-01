@@ -11,6 +11,10 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 | **Clínica / Equipe** | Cadastro da clínica cria automaticamente o **administrador**. O admin cadastra funcionários com perfis *Administrador*, *Profissional de saúde* ou *Atendente*. O sistema impede remover/rebaixar/desativar o último administrador ativo. |
 | **Disponibilidade** | Cada profissional informa sua grade semanal (várias faixas por dia, ex.: 08–12 e 14–18). O admin pode editar a de qualquer profissional. |
 | **Agenda** | Visão diária (todos os profissionais lado a lado) ou semanal (um profissional). Mostra a disponibilidade, os agendamentos por status e os horários livres clicáveis. O profissional vê só a própria agenda; atendente e admin veem a de todos. Ao agendar, o sistema sugere horários livres e bloqueia conflitos (permite “encaixe” fora da grade). |
+| **Ficha de anamnese** | Uma por cliente: queixa principal, história da doença atual, antecedentes pessoais e familiares, cirurgias, alergias, medicamentos, hábitos e observações. Editada por profissionais de saúde. |
+| **Registro da consulta** | Em cada consulta o profissional responsável registra **análise, tratamento, receita e indicação**. Na ficha do cliente, o profissional vê a anamnese e o histórico de todas as consultas com seus registros. |
+| **Datas do agendamento** | Agendado em, confirmação de comparecimento, cancelamento (com motivo), falta, início e fim reais da consulta — preenchidos automaticamente pelos botões de status e corrigíveis manualmente. Exibidos no fuso da clínica (`America/Sao_Paulo` por padrão). |
+| **Histórico de alterações** | Toda inclusão/alteração na anamnese, no registro da consulta, no agendamento (status, horários, valor) e nos pagamentos grava data/hora, autor, perfil e o valor **antes e depois** de cada campo. |
 | **Atendimento** | Confirmar, marcar como atendido, falta, cancelar, remarcar; registrar pagamento (vai para o caixa) e insumos usados (baixa no estoque). Mostra recebido − custo de insumos = margem. |
 | **Estoque** | Produtos com unidade, estoque mínimo e **custo médio ponderado**. Movimentações: compra (pode lançar a despesa no caixa automaticamente), uso/consumo, ajustes de entrada e saída/perda. Alerta de reposição. |
 | **Financeiro** | Entradas e saídas por mês, saldo, por categoria e por forma de pagamento, custo dos insumos consumidos no período. Lançamentos manuais (aluguel, salários etc.). |
@@ -22,7 +26,11 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 |---|:-:|:-:|:-:|
 | Agenda de todos | ✔ | ✔ | só a própria |
 | Agendar / remarcar / status | ✔ | ✔ | só na própria agenda |
-| Registrar pagamento | ✔ | ✔ | — |
+| Valor da consulta, pagamento (método e data/hora) | ✔ | ✔ | — |
+| Dados básicos do cliente | ✔ | ✔ | ✔ |
+| Ficha de anamnese | leitura | — | leitura e edição |
+| Registro da consulta (análise, tratamento, receita, indicação) | leitura | — | leitura; edição só nas próprias consultas |
+| Iniciar / finalizar consulta | ✔ | — | só as próprias |
 | Clientes | ✔ | ✔ | ✔ |
 | Estoque: registrar uso | ✔ | ✔ | ✔ |
 | Estoque: produtos, compras, ajustes | ✔ | — | — |

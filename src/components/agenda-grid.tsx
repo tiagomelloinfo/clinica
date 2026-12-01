@@ -99,10 +99,10 @@ export function Legend() {
     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
       <span className="flex items-center gap-1"><span className="h-3 w-3 rounded border border-slate-300 bg-white" /> Disponível</span>
       <span className="flex items-center gap-1"><span className="h-3 w-3 rounded bg-slate-100" /> Fora da disponibilidade</span>
-      {(["SCHEDULED", "CONFIRMED", "COMPLETED", "NO_SHOW"] as const).map((s) => (
+      {(["SCHEDULED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"] as const).map((s) => (
         <span key={s} className="flex items-center gap-1">
           <span className={`h-3 w-3 rounded border ${STATUS_COLOR[s]}`} />
-          {{ SCHEDULED: "Agendado", CONFIRMED: "Confirmado", COMPLETED: "Atendido", NO_SHOW: "Faltou" }[s]}
+          {{ SCHEDULED: "Agendado", CONFIRMED: "Confirmado", IN_PROGRESS: "Em atendimento", COMPLETED: "Atendido", NO_SHOW: "Faltou" }[s]}
         </span>
       ))}
       <span>Clique em um horário livre para agendar.</span>

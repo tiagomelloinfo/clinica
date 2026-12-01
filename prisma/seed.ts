@@ -97,12 +97,47 @@ async function main() {
   ];
   for (const [i, [d, h, m, prof, svc, status]] of plan.entries()) {
     const startsAt = at(d, h, m);
+    const endsAt = new Date(startsAt.getTime() + svc.durationMin * 60000);
+    const min = (n: number) => n * 60000;
+    const done = status === "COMPLETED";
+    const patient = patients[i % patients.length];
     const appt = await db.appointment.create({
       data: {
-        clinicId: c, professionalId: prof.id, patientId: patients[i % patients.length].id, serviceId: svc.id,
-        startsAt, endsAt: new Date(startsAt.getTime() + svc.durationMin * 60000), status, price: svc.price, createdById: recep.id,
+        clinicId: c, professionalId: prof.id, patientId: patient.id, serviceId: svc.id,
+        startsAt, endsAt, status, price: svc.price, createdById: recep.id,
+        createdAt: new Date(startsAt.getTime() - min(60 * 24 * 5)),
+        confirmedAt: done || status === "CONFIRMED" ? new Date(startsAt.getTime() - min(60 * 24)) : null,
+        noShowAt: status === "NO_SHOW" ? new Date(startsAt.getTime() + min(20)) : null,
+        startedAt: done ? new Date(startsAt.getTime() + min(3)) : null,
+        endedAt: done ? new Date(endsAt.getTime() + min(2)) : null,
       },
     });
+    await db.auditLog.create({
+      data: {
+        clinicId: c, entity: "APPOINTMENT", entityId: appt.id, action: "Agendou", patientId: patient.id, appointmentId: appt.id,
+        userId: recep.id, userName: recep.name, userRole: recep.role, createdAt: appt.createdAt,
+        changes: [{ field: "startsAt", label: "Início agendado", from: null, to: startsAt.toISOString() }],
+      },
+    });
+    if (done) {
+      const rec = await db.consultationRecord.create({
+        data: {
+          clinicId: c, appointmentId: appt.id, patientId: patient.id, createdById: prof.id, updatedById: prof.id,
+          analysis: prof.id === draBia.id ? "Dor lombar mecânica, sem irradiação. Mobilidade reduzida em flexão." : "Paciente estável, PA 12x8, sem queixas agudas.",
+          treatment: prof.id === draBia.id ? "Cinesioterapia e liberação miofascial." : "Manter conduta atual.",
+          prescription: prof.id === draBia.id ? null : "Dipirona 500 mg, 1 comprimido de 6/6h se dor, por até 3 dias.",
+          referral: prof.id === draBia.id ? "Retorno em 7 dias. Exercícios domiciliares orientados." : "Solicitado hemograma completo. Retorno em 30 dias.",
+          createdAt: endsAt, updatedAt: endsAt,
+        },
+      });
+      await db.auditLog.create({
+        data: {
+          clinicId: c, entity: "CONSULTATION_RECORD", entityId: rec.id, action: "Registrou a consulta", patientId: patient.id, appointmentId: appt.id,
+          userId: prof.id, userName: prof.name, userRole: prof.role, createdAt: endsAt,
+          changes: [{ field: "analysis", label: "Análise / avaliação", from: null, to: rec.analysis }],
+        },
+      });
+    }
     if (status === "COMPLETED") {
       if (Number(svc.price) > 0) {
         await db.transaction.create({ data: { clinicId: c, type: "INCOME", category: "Consulta / procedimento", description: `${svc.name} — ${patients[i % patients.length].name}`, amount: svc.price, paymentMethod: "PIX", appointmentId: appt.id, userId: recep.id, occurredAt: startsAt } });
@@ -115,6 +150,21 @@ async function main() {
       }
     }
   }
+  const a = await db.anamnesis.create({
+    data: {
+      clinicId: c, patientId: patients[0].id, createdById: drCarlos.id, updatedById: drCarlos.id,
+      chiefComplaint: "Cefaleia frequente há 2 meses.", medicalHistory: "Hipertensão arterial controlada.",
+      allergies: "Penicilina.", medications: "Losartana 50 mg 1x/dia.", habits: "Não fumante. Caminhada 3x/semana.",
+      familyHistory: "Pai com diabetes tipo 2.",
+    },
+  });
+  await db.auditLog.create({
+    data: {
+      clinicId: c, entity: "ANAMNESIS", entityId: a.id, action: "Preencheu a ficha de anamnese", patientId: patients[0].id,
+      userId: drCarlos.id, userName: drCarlos.name, userRole: drCarlos.role,
+      changes: [{ field: "chiefComplaint", label: "Queixa principal", from: null, to: a.chiefComplaint }, { field: "allergies", label: "Alergias", from: null, to: a.allergies }],
+    },
+  });
   console.log("Seed concluído. Logins (senha demo1234): admin@demo.com, recepcao@demo.com, carlos@demo.com, beatriz@demo.com");
 }
 

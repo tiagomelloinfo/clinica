@@ -175,3 +175,22 @@ export function subtractIntervals(a: Interval[], b: Interval[]): Interval[] {
   }
   return out;
 }
+
+/** "YYYY-MM-DDTHH:MM" (input datetime-local, horário da clínica) -> instante UTC */
+export function parseLocalDateTime(value: string, tz: string): Date {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value.trim());
+  if (!m) throw new Error(`Data/hora inválida: ${value}`);
+  return localToInstant(m[1], parseHHMM(m[2]), tz);
+}
+
+/** Instante -> valor para <input type="datetime-local"> no fuso da clínica */
+export function toDateTimeLocal(date: Date | null | undefined, tz: string): string {
+  if (!date) return "";
+  return `${isoDateOf(date, tz)}T${formatMinutes(minuteOfDay(date, tz))}`;
+}
+
+/** dd/mm/aaaa HH:mm:ss no fuso da clínica */
+export function formatDateTimeFull(date: Date, tz: string): string {
+  const z = toLocal(date, tz);
+  return `${formatDateTimeBR(date, tz)}:${pad(z.getSeconds())}`;
+}
