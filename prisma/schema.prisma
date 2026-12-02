@@ -95,6 +95,7 @@ model User {
   recordsUpdated      ConsultationRecord[] @relation("RecordUpdatedBy")
   auditLogs           AuditLog[]
   blocks              ScheduleBlock[]      @relation("BlockProfessional")
+  accessLogs          AccessLog[]
   blocksCreated       ScheduleBlock[]      @relation("BlockCreatedBy")
 }
 
@@ -137,7 +138,13 @@ model Patient {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
+  // LGPD: consentimento para tratamento de dados pessoais e de saúde
+  consentAt           DateTime?
+  consentRecordedById String?
+  consentRevokedAt    DateTime?
+
   clinic       Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  accessLogs   AccessLog[]
   appointments Appointment[]
   anamnesis    Anamnesis?
   records      ConsultationRecord[]
@@ -195,10 +202,36 @@ model ConsultationRecord {
 }
 
 enum AuditEntity {
+  PATIENT
   ANAMNESIS
   CONSULTATION_RECORD
   APPOINTMENT
   PAYMENT
+}
+
+enum AccessResource {
+  ANAMNESIS
+  CLINICAL_HISTORY // lista de consultas com registros clínicos
+  CONSULTATION_RECORD
+}
+
+/// LGPD: quem visualizou dados clínicos, e quando
+model AccessLog {
+  id            String         @id @default(cuid())
+  clinicId      String
+  patientId     String
+  appointmentId String?
+  resource      AccessResource
+  userId        String?
+  userName      String
+  userRole      Role
+  createdAt     DateTime       @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, patientId, createdAt])
+  @@index([userId, createdAt])
 }
 
 /// Trilha de auditoria: toda inserção/alteração com data, hora e autor

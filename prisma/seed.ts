@@ -92,7 +92,7 @@ async function main() {
   const names = ["João Pereira", "Maria Oliveira", "Pedro Santos", "Juliana Costa", "Lucas Almeida", "Fernanda Rocha", "Rafael Martins", "Camila Ribeiro"];
   const patients = [];
   for (const [i, name] of names.entries()) {
-    patients.push(await db.patient.create({ data: { clinicId: c, name, phone: `(11) 9${String(8000_0000 + i * 1111).slice(0, 4)}-${String(1000 + i * 37)}` } }));
+    patients.push(await db.patient.create({ data: { clinicId: c, name, ...(i < 6 ? { consentAt: at(-30, 9), consentRecordedById: recep.id } : {}), phone: `(11) 9${String(8000_0000 + i * 1111).slice(0, 4)}-${String(1000 + i * 37)}` } }));
   }
 
   const alcool = await db.product.create({ data: { clinicId: c, name: "Álcool 70%", unit: "ml", quantity: 0, minQuantity: 500 } });

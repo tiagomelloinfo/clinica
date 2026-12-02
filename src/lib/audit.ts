@@ -58,6 +58,17 @@ export async function audit(
   });
 }
 
+export const PATIENT_LABELS: Record<string, string> = {
+  name: "Nome",
+  document: "CPF",
+  birthDate: "Data de nascimento",
+  phone: "Telefone",
+  email: "E-mail",
+  notes: "Observações administrativas",
+  consentAt: "Consentimento LGPD em",
+  consentRevokedAt: "Consentimento revogado em",
+};
+
 export const ANAMNESIS_LABELS: Record<string, string> = {
   chiefComplaint: "Queixa principal",
   currentIllness: "História da doença atual",

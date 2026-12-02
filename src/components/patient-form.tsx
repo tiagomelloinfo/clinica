@@ -28,6 +28,15 @@ export function PatientForm({ patient }: { patient?: P }) {
       <Field label="Observações administrativas (não clínicas)" className="sm:col-span-2">
         <textarea name="notes" rows={3} defaultValue={patient?.notes ?? ""} className="input" />
       </Field>
+      {!patient && (
+        <label className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-sm sm:col-span-2">
+          <input type="checkbox" name="consent" className="mt-1" />
+          <span>
+            O cliente autorizou o tratamento dos seus dados pessoais e de saúde por esta clínica, para fins de atendimento
+            (LGPD, art. 11). Marque somente após a assinatura do termo.
+          </span>
+        </label>
+      )}
       <div className="sm:col-span-2"><SubmitButton>Salvar</SubmitButton></div>
     </ActionForm>
   );

@@ -11,6 +11,7 @@ import { Badge, Field, PageHeader } from "@/components/ui";
 import { setStatusAction, rescheduleAction, registerPaymentAction, setTimesAction, updatePriceAction } from "@/app/actions/appointments";
 import { addMovementAction } from "@/app/actions/stock";
 import { canReadClinical } from "@/lib/audit";
+import { logAccess } from "@/lib/access";
 import { money, qty, PAYMENT_LABEL, STATUS_COLOR, STATUS_LABEL, toNumber } from "@/lib/format";
 import { formatDateBR, formatDateTimeBR, formatMinutes, isoDateOf, minuteOfDay, toDateTimeLocal, weekdayOf, WEEKDAYS } from "@/lib/time";
 
@@ -51,6 +52,7 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
     },
   });
   if (!appt) notFound();
+  if (clinical && appt.record) await logAccess(user, { patientId: appt.patientId, resource: "CONSULTATION_RECORD", appointmentId: appt.id });
 
   const [products, auditEntries] = await Promise.all([
     db.product.findMany({ where: { clinicId: user.clinicId, active: true }, orderBy: { name: "asc" } }),
