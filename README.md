@@ -12,6 +12,8 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 | **Vínculos com clínicas** | O acesso a uma clínica é feito por **vínculo** (perfil *Administrador*, *Profissional de saúde* ou *Atendente*). Uma conta pode ter vínculos com várias clínicas e escolhe em qual está atuando (“Minhas clínicas”). Se o e-mail já tem conta, a clínica envia um **convite** que precisa ser aceito; senão, a conta é criada já vinculada. Quem cria uma clínica vira seu administrador (e pode marcar que também atende). A clínica sempre mantém ao menos um administrador ativo. |
 | **Isolamento entre clínicas** | Clientes, agenda, prontuários, estoque e caixa pertencem à clínica. Tudo é lido e gravado **somente no contexto da clínica ativa**, e o vínculo é revalidado no banco a cada requisição: pacientes da clínica A nunca aparecem na clínica B, nem por link direto. Ao desvincular alguém, o acesso some na hora. Para um profissional em várias clínicas, compromissos em outra clínica só bloqueiam o horário (sem expor paciente ou clínica), e a disponibilidade não pode se sobrepor entre clínicas. |
 | **Disponibilidade** | Cada profissional informa sua grade semanal (várias faixas por dia, ex.: 08–12 e 14–18). O admin pode editar a de qualquer profissional. |
+| **Bloqueios de agenda** | Férias, folgas e feriados, de um profissional ou da clínica inteira, por dia inteiro ou faixa de horário. Nesses períodos não há horários livres, agendar é recusado e as horas não contam como ociosas. |
+| **LGPD** | Consentimento do paciente (registro e revogação, com autor e data); registro de **quem visualizou** anamnese, histórico de consultas e prontuários (aba visível ao administrador); alterações nos dados cadastrais também entram no histórico com antes/depois. |
 | **Agenda** | Visão diária (todos os profissionais lado a lado) ou semanal (um profissional). Mostra a disponibilidade, os agendamentos por status e os horários livres clicáveis. O profissional vê só a própria agenda; atendente e admin veem a de todos. Ao agendar, o sistema sugere horários livres e bloqueia conflitos (permite “encaixe” fora da grade). |
 | **Ficha de anamnese** | Uma por cliente: queixa principal, história da doença atual, antecedentes pessoais e familiares, cirurgias, alergias, medicamentos, hábitos e observações. Editada por profissionais de saúde. |
 | **Registro da consulta** | Em cada consulta o profissional responsável registra **análise, tratamento, receita e indicação**. Na ficha do cliente, o profissional vê a anamnese e o histórico de todas as consultas com seus registros. |
@@ -44,6 +46,7 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 
 - **Disponível** = soma das faixas da disponibilidade semanal em cada dia do período.
 - **Atendido** = duração dos agendamentos com status *Atendido*.
+- **Bloqueado** = parte da disponibilidade que caiu em férias, folgas ou feriados; é descontada do disponível.
 - **Ocioso** = disponibilidade **já transcorrida** (até agora) em que o profissional não estava em atendimento concluído. Horários vagos e faltas contam como ociosos.
 - **Ocupação** = atendido dentro da disponibilidade ÷ disponibilidade transcorrida.
 
@@ -69,6 +72,19 @@ Logins do seed (senha `demo1234`):
 | `beatriz@demo.com` | Profissional vinculada a **duas** clínicas (Demo Saúde e Bem-Estar) |
 | `adminb@demo.com` | Administrador da Clínica Bem-Estar (B), que tem um paciente exclusivo |
 | `paulo@demo.com` | Profissional com perfil, **sem vínculo** com clínica |
+
+## Testes
+
+```bash
+createdb clinica_test        # uma vez; o nome precisa conter "test"
+npm test                     # Vitest: unidade + integração com Postgres
+```
+
+- `tests/unit`: datas e fuso, intervalos, valores em reais, diff da auditoria.
+- `tests/integration`: horários livres, conflitos entre clínicas, bloqueios, relatório de horas, **isolamento entre clínicas** (sessão, vínculos, convites, pacientes, anamnese, prontuário), consentimento e registro de acesso. Só a leitura do cookie é simulada; a validação do vínculo no banco é a real.
+- O banco de teste vem de `TEST_DATABASE_URL` (padrão `postgresql://postgres:postgres@localhost:5432/clinica_test`). As migrações são aplicadas antes da suíte e as tabelas são limpas entre os testes.
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda tipos, lint, testes e build a cada push na `main` e em pull requests.
 
 ## Deploy na Vercel
 
