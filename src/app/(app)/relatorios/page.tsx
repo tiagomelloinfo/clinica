@@ -69,6 +69,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
               <tr>
                 <th>Profissional</th>
                 <th className="text-right">Disponível</th>
+                <th className="text-right">Bloqueado</th>
                 <th className="text-right">Atendido</th>
                 <th className="text-right">Ocioso</th>
                 <th className="text-right">Agendado (futuro)</th>
@@ -87,6 +88,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
                     {formatDuration(r.availableMin)}
                     <p className="text-xs text-slate-400">{formatDuration(r.elapsedAvailableMin)} transcorrido</p>
                   </td>
+                  <td className="text-right text-slate-500">{r.blockedMin ? formatDuration(r.blockedMin) : "—"}</td>
                   <td className="text-right text-emerald-700">
                     {formatDuration(r.attendedMin)}
                     <p className="text-xs text-slate-400">{r.appointmentsCompleted} atendimentos</p>
@@ -109,7 +111,7 @@ export default async function HoursPage({ searchParams }: { searchParams: Promis
         </div>
       )}
       <p className="mt-4 text-xs text-slate-500">
-        Como é calculado: <strong>Disponível</strong> vem da disponibilidade semanal cadastrada pelo profissional.{" "}
+        Como é calculado: <strong>Disponível</strong> vem da disponibilidade semanal cadastrada pelo profissional, descontados férias, folgas e feriados (coluna <strong>Bloqueado</strong>).{" "}
         <strong>Atendido</strong> soma a duração dos agendamentos marcados como “Atendido” (usando o início e fim reais da consulta quando registrados). <strong>Ocioso</strong> é o tempo de
         disponibilidade já transcorrido em que não houve atendimento (faltas e horários vagos contam como ociosos). A ocupação é
         atendido dentro da disponibilidade ÷ disponibilidade transcorrida.

@@ -19,6 +19,7 @@ export type GridColumn = {
   availability: Interval[];
   freeSlots: { minute: number; href: string }[];
   appointments: GridAppt[];
+  blocks?: { start: number; end: number; label: string }[];
   highlight?: boolean;
 };
 
@@ -62,6 +63,20 @@ export function AgendaGrid({ columns, startMin, endMin }: { columns: GridColumn[
                   style={{ top: top(iv.start), height: (Math.min(iv.end, endMin) - Math.max(iv.start, startMin)) * PX_PER_MIN }}
                 />
               ))}
+              {(col.blocks ?? []).map((b) => (
+                <div
+                  key={`b${b.start}`}
+                  title={b.label}
+                  className="absolute inset-x-0 z-[5] flex items-start justify-center overflow-hidden border-y border-slate-300 pt-1 text-[11px] font-medium text-slate-600"
+                  style={{
+                    top: top(b.start),
+                    height: Math.max(16, (Math.min(b.end, endMin) - Math.max(b.start, startMin)) * PX_PER_MIN),
+                    backgroundImage: "repeating-linear-gradient(135deg, rgb(226 232 240) 0 6px, rgb(241 245 249) 6px 12px)",
+                  }}
+                >
+                  <span className="rounded bg-white/80 px-1.5">{b.label}</span>
+                </div>
+              ))}
               {col.freeSlots.map((s) => (
                 <Link
                   key={`f${s.minute}`}
@@ -99,6 +114,7 @@ export function Legend() {
     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
       <span className="flex items-center gap-1"><span className="h-3 w-3 rounded border border-slate-300 bg-white" /> Disponível</span>
       <span className="flex items-center gap-1"><span className="h-3 w-3 rounded bg-slate-100" /> Fora da disponibilidade</span>
+      <span className="flex items-center gap-1"><span className="h-3 w-3 rounded border border-slate-300" style={{ backgroundImage: "repeating-linear-gradient(135deg, rgb(226 232 240) 0 3px, rgb(241 245 249) 3px 6px)" }} /> Bloqueado</span>
       {(["SCHEDULED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "NO_SHOW"] as const).map((s) => (
         <span key={s} className="flex items-center gap-1">
           <span className={`h-3 w-3 rounded border ${STATUS_COLOR[s]}`} />

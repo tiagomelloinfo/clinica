@@ -73,6 +73,18 @@ async function main() {
   for (const wd of [1, 3, 5]) avail.push({ clinicId: c, professionalId: draBia.id, weekday: wd, startMinute: 9 * 60, endMinute: 17 * 60 });
   await db.availability.createMany({ data: avail });
 
+  // Bloqueios: Natal com a clínica fechada e uma folga do Dr. Carlos no 3º dia útil à frente
+  const year = new TZDate(Date.now(), TZ).getFullYear();
+  await db.scheduleBlock.create({
+    data: {
+      clinicId: c, kind: "HOLIDAY", reason: "Natal", createdById: admin.id,
+      startsAt: new Date(new TZDate(year, 11, 25, 0, 0, TZ).getTime()), endsAt: new Date(new TZDate(year, 11, 26, 0, 0, TZ).getTime()),
+    },
+  });
+  await db.scheduleBlock.create({
+    data: { clinicId: c, professionalId: drCarlos.id, kind: "DAY_OFF", reason: "Congresso", createdById: drCarlos.id, startsAt: at(nthDay(3, WEEK), 0), endsAt: at(nthDay(3, WEEK) + 1, 0) },
+  });
+
   const consulta = await db.service.create({ data: { clinicId: c, name: "Consulta", durationMin: 30, price: 200 } });
   const retorno = await db.service.create({ data: { clinicId: c, name: "Retorno", durationMin: 30, price: 0 } });
   const fisio = await db.service.create({ data: { clinicId: c, name: "Sessão de fisioterapia", durationMin: 60, price: 150 } });

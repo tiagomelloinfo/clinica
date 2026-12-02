@@ -57,6 +57,7 @@ model Clinic {
   updatedAt DateTime @updatedAt
 
   memberships    Membership[]
+  scheduleBlocks ScheduleBlock[]
   patients       Patient[]
   services       Service[]
   availabilities Availability[]
@@ -93,6 +94,8 @@ model User {
   recordsCreated      ConsultationRecord[] @relation("RecordCreatedBy")
   recordsUpdated      ConsultationRecord[] @relation("RecordUpdatedBy")
   auditLogs           AuditLog[]
+  blocks              ScheduleBlock[]      @relation("BlockProfessional")
+  blocksCreated       ScheduleBlock[]      @relation("BlockCreatedBy")
 }
 
 enum MembershipStatus {
@@ -246,6 +249,33 @@ model Availability {
   professional User   @relation(fields: [professionalId], references: [id], onDelete: Cascade)
 
   @@index([clinicId, professionalId])
+}
+
+enum BlockKind {
+  VACATION // férias
+  DAY_OFF // folga
+  HOLIDAY // feriado / clínica fechada
+  OTHER
+}
+
+/// Período em que não há atendimento: de um profissional ou da clínica inteira (professionalId nulo)
+model ScheduleBlock {
+  id             String    @id @default(cuid())
+  clinicId       String
+  professionalId String?
+  kind           BlockKind
+  reason         String?
+  startsAt       DateTime
+  endsAt         DateTime
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  clinic       Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  professional User?  @relation("BlockProfessional", fields: [professionalId], references: [id], onDelete: Cascade)
+  createdBy    User?  @relation("BlockCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, startsAt])
+  @@index([professionalId, startsAt])
 }
 
 model Appointment {

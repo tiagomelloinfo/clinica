@@ -27,8 +27,8 @@ export function availabilityFor(avails: Avail[], weekday: number): Interval[] {
   );
 }
 
-/** Converte um agendamento em intervalos de minutos por dia local (suporta virar a meia-noite) */
-function splitByDay(startsAt: Date, endsAt: Date, tz: string): Map<string, Interval[]> {
+/** Converte um período em intervalos de minutos por dia local (suporta virar a meia-noite) */
+export function splitByDay(startsAt: Date, endsAt: Date, tz: string): Map<string, Interval[]> {
   const out = new Map<string, Interval[]>();
   let day = isoDateOf(startsAt, tz);
   const lastDay = isoDateOf(new Date(endsAt.getTime() - 1), tz);
@@ -48,6 +48,42 @@ function splitByDay(startsAt: Date, endsAt: Date, tz: string): Map<string, Inter
   return out;
 }
 
+type Block = { professionalId: string | null; startsAt: Date; endsAt: Date };
+
+/** Bloqueios (do profissional ou da clínica inteira) que tocam o período */
+export function loadBlocks(clinicId: string, professionalIds: string[], start: Date, end: Date) {
+  return db.scheduleBlock.findMany({
+    where: {
+      clinicId,
+      OR: [{ professionalId: null }, { professionalId: { in: professionalIds } }],
+      startsAt: { lt: end },
+      endsAt: { gt: start },
+    },
+    orderBy: { startsAt: "asc" },
+  });
+}
+
+/** Intervalos bloqueados de um profissional em um dia (minutos do dia local) */
+export function blockedIntervals(blocks: Block[], professionalId: string, day: string, tz: string): Interval[] {
+  return mergeIntervals(
+    blocks
+      .filter((b) => b.professionalId === null || b.professionalId === professionalId)
+      .flatMap((b) => splitByDay(b.startsAt, b.endsAt, tz).get(day) ?? []),
+  );
+}
+
+/** Retorna o bloqueio que impede um atendimento no período, se houver */
+export async function findBlock(params: { clinicId: string; professionalId: string; startsAt: Date; endsAt: Date }) {
+  return db.scheduleBlock.findFirst({
+    where: {
+      clinicId: params.clinicId,
+      OR: [{ professionalId: null }, { professionalId: params.professionalId }],
+      startsAt: { lt: params.endsAt },
+      endsAt: { gt: params.startsAt },
+    },
+  });
+}
+
 /**
  * Horários livres de um profissional em um dia: disponibilidade menos agendamentos,
  * fatiados no tamanho da duração pedida (passo = duração, mínimo 5 min).
@@ -62,8 +98,9 @@ export async function getFreeSlots(params: {
 }) {
   const { clinicId, professionalId, date, durationMin, tz } = params;
   const { start, end } = dayRange(date, tz);
-  const [avails, appts] = await Promise.all([
+  const [avails, blocks, appts] = await Promise.all([
     db.availability.findMany({ where: { clinicId, professionalId, weekday: weekdayOf(date) } }),
+    loadBlocks(clinicId, [professionalId], start, end),
     // compromissos do profissional em QUALQUER clínica ocupam o horário (sem expor dados de outras clínicas)
     db.appointment.findMany({
       select: { startsAt: true, endsAt: true },
@@ -77,7 +114,10 @@ export async function getFreeSlots(params: {
     }),
   ]);
 
-  const busy = appts.flatMap((a) => splitByDay(a.startsAt, a.endsAt, tz).get(date) ?? []);
+  const busy = [
+    ...appts.flatMap((a) => splitByDay(a.startsAt, a.endsAt, tz).get(date) ?? []),
+    ...blockedIntervals(blocks, professionalId, date, tz),
+  ];
   const free = subtractIntervals(availabilityFor(avails, weekdayOf(date)), busy);
 
   const now = new Date();
@@ -124,7 +164,8 @@ export type HoursRow = {
   professionalId: string;
   name: string;
   specialty: string | null;
-  availableMin: number; // disponibilidade total no período
+  availableMin: number; // disponibilidade no período, já descontados os bloqueios
+  blockedMin: number; // disponibilidade declarada que caiu em férias, folgas ou feriados
   elapsedAvailableMin: number; // disponibilidade já transcorrida (até agora)
   attendedMin: number; // consultas com status "Atendido"
   attendedInAvailabilityMin: number;
@@ -174,6 +215,7 @@ export async function hoursReport(params: {
   });
 
   const days = diffDays(from, to) + 1;
+  const blocks = await loadBlocks(clinicId, professionals.map((p) => p.id), rangeStart, rangeEnd);
 
   return professionals.map((p) => {
     // Intervalos por dia, separados por status
@@ -208,11 +250,16 @@ export async function hoursReport(params: {
     let availableMin = 0;
     let elapsedAvailableMin = 0;
     let attendedInAvailabilityMin = 0;
+    let blockedMin = 0;
 
     for (let i = 0; i < days; i++) {
       const day = addDays(from, i);
-      const avail = availabilityFor(p.availabilities, weekdayOf(day));
-      if (!avail.length) continue;
+      const declared = availabilityFor(p.availabilities, weekdayOf(day));
+      if (!declared.length) continue;
+      // férias, folgas e feriados não contam como disponibilidade (nem como ociosidade)
+      const blocked = blockedIntervals(blocks, p.id, day, tz);
+      blockedMin += intersectionLength(declared, blocked);
+      const avail = subtractIntervals(declared, blocked);
       availableMin += totalLength(avail);
 
       let elapsed: Interval[];
@@ -231,6 +278,7 @@ export async function hoursReport(params: {
       name: p.name,
       specialty: p.specialty,
       availableMin,
+      blockedMin,
       elapsedAvailableMin,
       attendedMin: Math.round(attendedMin),
       attendedInAvailabilityMin,

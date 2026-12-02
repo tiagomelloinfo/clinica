@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AgendaGrid, Legend, type GridColumn } from "@/components/agenda-grid";
 import { PageHeader, Empty } from "@/components/ui";
-import { availabilityFor, BUSY_STATUSES } from "@/lib/schedule";
+import { availabilityFor, blockedIntervals, BUSY_STATUSES, loadBlocks, splitByDay } from "@/lib/schedule";
+import { BLOCK_LABEL } from "@/lib/blocks";
 import { providerMembershipWhere } from "@/lib/members";
 import {
   addDays,
@@ -70,6 +71,8 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
     },
   });
 
+  const blocks = await loadBlocks(user.clinicId, shownProfs.map((p) => p.id), range.start, range.end);
+
   const now = new Date();
   const today = todayISO(tz);
   let minStart = 8 * 60;
@@ -99,7 +102,16 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
     const elsewhere = busyElsewhere
       .filter((b) => b.professionalId === profId && isoDateOf(b.startsAt, tz) === day)
       .map((b): Interval => ({ start: minuteOfDay(b.startsAt, tz), end: isoDateOf(b.endsAt, tz) === day ? minuteOfDay(b.endsAt, tz) : 24 * 60 }));
+    const dayBlocks = blocks
+      .filter((b) => b.professionalId === null || b.professionalId === profId)
+      .flatMap((b) =>
+        (splitByDay(b.startsAt, b.endsAt, tz).get(day) ?? []).map((iv) => ({
+          ...iv,
+          label: `${BLOCK_LABEL[b.kind]}${b.reason ? ` · ${b.reason}` : ""}`,
+        })),
+      );
     const free = subtractIntervals(availability, [
+      ...blockedIntervals(blocks, profId, day, tz),
       ...dayAppts.filter((a) => a.status !== "NO_SHOW").map((a): Interval => ({ start: a.start, end: a.end })),
       ...elsewhere,
     ]);
@@ -110,7 +122,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
         freeSlots.push({ minute: m, href: `/agenda/novo?prof=${profId}&date=${day}&time=${m}` });
       }
     }
-    return { key: `${profId}-${day}`, title, subtitle, availability, appointments: dayAppts, freeSlots, highlight: day === today };
+    return { key: `${profId}-${day}`, title, subtitle, availability, appointments: dayAppts, blocks: dayBlocks, freeSlots, highlight: day === today };
   }
 
   const columns =

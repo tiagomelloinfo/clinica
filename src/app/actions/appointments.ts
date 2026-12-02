@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { assertUser, type CurrentUser } from "@/lib/auth";
 import { run, str, optStr, int, type ActionState } from "@/lib/forms";
 import { parseDecimal, PAYMENT_LABEL, STATUS_LABEL } from "@/lib/format";
-import { conflictMessage, findConflict, getFreeSlots } from "@/lib/schedule";
+import { conflictMessage, findBlock, findConflict, getFreeSlots } from "@/lib/schedule";
+import { blockMessage } from "@/lib/blocks";
 import { isProviderIn } from "@/lib/members";
 import { isoDateOf, localToInstant, parseHHMM, parseLocalDateTime } from "@/lib/time";
 import { APPOINTMENT_LABELS, audit, diff } from "@/lib/audit";
@@ -52,6 +53,8 @@ export async function createAppointmentAction(_: ActionState, fd: FormData): Pro
 
     const conflict = await findConflict({ clinicId: me.clinicId, professionalId, startsAt, endsAt });
     if (conflict) throw new Error(conflictMessage(conflict));
+    const block = await findBlock({ clinicId: me.clinicId, professionalId, startsAt, endsAt });
+    if (block) throw new Error(blockMessage(block.kind, block.reason));
     const rawPrice = optStr(fd, "price");
     const data = {
       professionalId,
@@ -152,6 +155,8 @@ export async function setStatusAction(_: ActionState, fd: FormData): Promise<Act
         ignoreAppointmentId: appt.id,
       });
       if (conflict) throw new Error(`Não é possível reativar. ${conflictMessage(conflict)}`);
+      const block = await findBlock({ clinicId: appt.clinicId, professionalId: appt.professionalId, startsAt: appt.startsAt, endsAt: appt.endsAt });
+      if (block) throw new Error(`Não é possível reativar. ${blockMessage(block.kind, block.reason)}`);
     }
 
     const now = new Date();
@@ -198,6 +203,8 @@ export async function rescheduleAction(_: ActionState, fd: FormData): Promise<Ac
       ignoreAppointmentId: appt.id,
     });
     if (conflict) throw new Error(conflictMessage(conflict));
+    const block = await findBlock({ clinicId: me.clinicId, professionalId: appt.professionalId, startsAt, endsAt });
+    if (block) throw new Error(blockMessage(block.kind, block.reason));
     const changed = await updateWithAudit(me, appt, { startsAt, endsAt, notes: optStr(fd, "notes") }, "Remarcou / editou");
     return changed ? "Agendamento atualizado." : "Nada a alterar.";
   });
