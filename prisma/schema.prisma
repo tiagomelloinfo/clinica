@@ -69,18 +69,20 @@ model Clinic {
 
 /// Conta pessoal (independe de clínica). Profissionais de saúde têm perfil próprio.
 model User {
-  id             String   @id @default(cuid())
-  name           String
-  email          String   @unique
-  passwordHash   String
-  isProfessional Boolean  @default(false) // possui perfil de profissional de saúde
-  specialty      String?
-  registry       String? // CRM, CRO, CREFITO...
-  bio            String?
-  phone          String?
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  isProfessional     Boolean  @default(false) // possui perfil de profissional de saúde
+  specialty          String?
+  registry           String? // CRM, CRO, CREFITO...
+  bio                String?
+  phone              String?
+  active             Boolean  @default(true)
+  mustChangePassword Boolean  @default(false) // senha provisória definida por um administrador
+  sessionVersion     Int      @default(0) // incrementar desconecta todas as sessões
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   memberships         Membership[]         @relation("MemberUser")
   invitesSent         Membership[]         @relation("MemberInvitedBy")
@@ -97,6 +99,23 @@ model User {
   blocks              ScheduleBlock[]      @relation("BlockProfessional")
   accessLogs          AccessLog[]
   blocksCreated       ScheduleBlock[]      @relation("BlockCreatedBy")
+  accountLogs         AccountLog[]         @relation("AccountLogTarget")
+}
+
+/// Eventos de segurança da conta (redefinição de senha, ativação), com autor
+model AccountLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  actorId   String?
+  actorName String
+  actorRole String // "Administrador master" ou "Administrador da clínica X"
+  clinicId  String?
+  createdAt DateTime @default(now())
+
+  user User @relation("AccountLogTarget", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 enum MembershipStatus {
@@ -332,11 +351,11 @@ model Appointment {
   startedAt      DateTime? // início real da consulta
   endedAt        DateTime? // fim real da consulta
 
-  clinic         Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  professional   User            @relation("ProfessionalAppointments", fields: [professionalId], references: [id])
-  patient        Patient         @relation(fields: [patientId], references: [id])
-  service        Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  createdBy      User?           @relation("CreatedAppointments", fields: [createdById], references: [id], onDelete: SetNull)
+  clinic         Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  professional   User                @relation("ProfessionalAppointments", fields: [professionalId], references: [id])
+  patient        Patient             @relation(fields: [patientId], references: [id])
+  service        Service?            @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  createdBy      User?               @relation("CreatedAppointments", fields: [createdById], references: [id], onDelete: SetNull)
   stockMovements StockMovement[]
   transactions   Transaction[]
   record         ConsultationRecord?
@@ -378,10 +397,10 @@ model StockMovement {
   occurredAt    DateTime          @default(now())
   createdAt     DateTime          @default(now())
 
-  clinic      Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  product     Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
-  appointment Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   transaction Transaction?
 
   @@index([clinicId, occurredAt])

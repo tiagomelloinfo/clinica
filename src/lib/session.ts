@@ -9,6 +9,8 @@ export type SessionPayload = {
   userId: string;
   /** clínica ativa; o vínculo é revalidado no banco a cada requisição */
   clinicId?: string | null;
+  /** versão das sessões da conta; uma redefinição de senha incrementa e derruba as antigas */
+  v: number;
 };
 
 function key() {

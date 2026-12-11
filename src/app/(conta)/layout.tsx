@@ -12,6 +12,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
           <nav className="flex items-center gap-4 text-sm">
             <Link href="/clinicas" className="text-slate-600 hover:text-slate-900">Minhas clínicas</Link>
             <Link href="/perfil" className="text-slate-600 hover:text-slate-900">Meu perfil</Link>
+            {account.isSuperAdmin && <Link href="/admin" className="font-medium text-teal-700 hover:underline">Administração do app</Link>}
             <span className="text-slate-400">{account.name}</span>
             <form action={logoutAction}><button className="text-rose-600 hover:underline">Sair</button></form>
           </nav>

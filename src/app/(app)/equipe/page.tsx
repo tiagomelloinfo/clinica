@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Field, PageHeader } from "@/components/ui";
 import { cancelInviteAction, inviteMemberAction, updateMembershipAction } from "@/app/actions/team";
+import { clinicResetPasswordAction } from "@/app/actions/admin";
+import { clinicAdminResetBlocker } from "@/lib/password-reset";
 import { formatDateTimeBR } from "@/lib/time";
 
 export const metadata = { title: "Equipe" };
@@ -26,6 +28,9 @@ export default async function TeamPage() {
       orderBy: { user: { name: "asc" } },
     })
   ).sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+  const resetBlockers = new Map(
+    await Promise.all(memberships.map(async (m) => [m.userId, await clinicAdminResetBlocker(me, m.userId)] as const)),
+  );
 
   return (
     <div className="max-w-6xl">
@@ -78,6 +83,23 @@ export default async function TeamPage() {
                     </label>
                     <div className="sm:col-span-3"><SubmitButton>Salvar vínculo</SubmitButton></div>
                   </ActionForm>
+                )}
+                {m.status !== "PENDING" && m.userId !== me.id && (
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <p className="label">Senha</p>
+                    {resetBlockers.get(m.userId) ? (
+                      <p className="text-sm text-slate-500">{resetBlockers.get(m.userId)}</p>
+                    ) : (
+                      <ActionForm action={clinicResetPasswordAction}>
+                        <input type="hidden" name="userId" value={m.userId} />
+                        <p className="mb-2 text-sm text-slate-500">
+                          Gera uma senha provisória para entregar pessoalmente. A pessoa é desconectada e precisa criar uma senha nova no
+                          próximo login.
+                        </p>
+                        <SubmitButton className="btn-secondary">Gerar senha provisória</SubmitButton>
+                      </ActionForm>
+                    )}
+                  </div>
                 )}
               </div>
             </details>

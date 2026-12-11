@@ -10,6 +10,7 @@ Webapp de gestão para clínicas de saúde: agenda por profissional, clientes, e
 |---|---|
 | **Contas e perfis** | Cada pessoa tem uma **conta própria, independente de clínica**. Profissionais de saúde têm perfil (especialidade, registro no conselho, apresentação) e podem se cadastrar sem estar em nenhuma clínica. |
 | **Vínculos com clínicas** | O acesso a uma clínica é feito por **vínculo** (perfil *Administrador*, *Profissional de saúde* ou *Atendente*). Uma conta pode ter vínculos com várias clínicas e escolhe em qual está atuando (“Minhas clínicas”). Se o e-mail já tem conta, a clínica envia um **convite** que precisa ser aceito; senão, a conta é criada já vinculada. Quem cria uma clínica vira seu administrador (e pode marcar que também atende). A clínica sempre mantém ao menos um administrador ativo. |
+| **Senhas** | Não há “esqueci minha senha” nem envio de mensagens. A senha é redefinida por um administrador, que gera uma **senha provisória** para entregar pessoalmente: a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova no próximo login. O **administrador da clínica** só redefine a senha de quem atua apenas na clínica dele; quem atua em mais de uma clínica só pode ser atendido pelo **administrador do app** (painel `/admin`, que também ativa/desativa contas e não mostra dados de pacientes). Cada redefinição fica registrada com autor, data e hora. |
 | **Isolamento entre clínicas** | Clientes, agenda, prontuários, estoque e caixa pertencem à clínica. Tudo é lido e gravado **somente no contexto da clínica ativa**, e o vínculo é revalidado no banco a cada requisição: pacientes da clínica A nunca aparecem na clínica B, nem por link direto. Ao desvincular alguém, o acesso some na hora. Para um profissional em várias clínicas, compromissos em outra clínica só bloqueiam o horário (sem expor paciente ou clínica), e a disponibilidade não pode se sobrepor entre clínicas. |
 | **Disponibilidade** | Cada profissional informa sua grade semanal (várias faixas por dia, ex.: 08–12 e 14–18). O admin pode editar a de qualquer profissional. |
 | **Bloqueios de agenda** | Férias, folgas e feriados, de um profissional ou da clínica inteira, por dia inteiro ou faixa de horário. Nesses períodos não há horários livres, agendar é recusado e as horas não contam como ociosas. |
@@ -72,6 +73,7 @@ Logins do seed (senha `demo1234`):
 | `beatriz@demo.com` | Profissional vinculada a **duas** clínicas (Demo Saúde e Bem-Estar) |
 | `adminb@demo.com` | Administrador da Clínica Bem-Estar (B), que tem um paciente exclusivo |
 | `paulo@demo.com` | Profissional com perfil, **sem vínculo** com clínica |
+| `master@demo.com` | Administrador do app (com `SUPERADMIN_EMAILS="master@demo.com"` no `.env`) |
 
 ## Testes
 
@@ -94,6 +96,7 @@ O GitHub Actions (`.github/workflows/ci.yml`) roda tipos, lint, testes e build a
    - `DATABASE_URL` — URL com pooling
    - `DIRECT_URL` — URL direta (sem pooler), usada nas migrações
    - `SESSION_SECRET` — string aleatória com 32+ caracteres
+   - `SUPERADMIN_EMAILS` — e-mail(s) do administrador do app, separados por vírgula (a conta é criada normalmente em `/cadastro`)
 4. Deploy. O script `vercel-build` roda `prisma generate && prisma migrate deploy && next build`, então as migrações são aplicadas automaticamente.
 5. Acesse `/cadastro` para criar a primeira conta (e, se quiser, a primeira clínica).
 

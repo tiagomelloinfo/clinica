@@ -45,6 +45,8 @@ async function main() {
   const drCarlos = await mk("Dr. Carlos Lima", "carlos@demo.com", { isProfessional: true, specialty: "Clínico geral", registry: "CRM 12345" });
   const draBia = await mk("Dra. Beatriz Souza", "beatriz@demo.com", { isProfessional: true, specialty: "Fisioterapia", registry: "CREFITO 6789", bio: "Fisioterapeuta ortopédica." });
   // Profissional com perfil próprio, ainda sem vínculo com clínica
+  // Administrador master do app: precisa estar em SUPERADMIN_EMAILS
+  await mk("Administrador do App", "master@demo.com");
   await mk("Dr. Paulo Nunes", "paulo@demo.com", { isProfessional: true, specialty: "Nutrição", registry: "CRN 1111" });
 
   const link = (userId: string, clinicId: string, role: "ADMIN" | "PROFESSIONAL" | "RECEPTIONIST") =>
@@ -198,7 +200,7 @@ async function main() {
       changes: [{ field: "chiefComplaint", label: "Queixa principal", from: null, to: a.chiefComplaint }, { field: "allergies", label: "Alergias", from: null, to: a.allergies }],
     },
   });
-  console.log("Seed concluído. Logins (senha demo1234): admin@demo.com, recepcao@demo.com, carlos@demo.com, beatriz@demo.com (2 clínicas), adminb@demo.com (clínica B), paulo@demo.com (sem clínica)");
+  console.log("Seed concluído. Logins (senha demo1234): admin@demo.com, recepcao@demo.com, carlos@demo.com, beatriz@demo.com (2 clínicas), adminb@demo.com (clínica B), paulo@demo.com (sem clínica), master@demo.com (administrador do app, se estiver em SUPERADMIN_EMAILS)");
 }
 
 main().finally(() => db.$disconnect());

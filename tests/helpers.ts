@@ -2,8 +2,8 @@ import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SessionPayload } from "@/lib/session";
 
-export function loginAs(userId: string | null, clinicId?: string | null) {
-  (globalThis as unknown as { __session: SessionPayload | null }).__session = userId ? { userId, clinicId: clinicId ?? null } : null;
+export function loginAs(userId: string | null, clinicId?: string | null, v = 0) {
+  (globalThis as unknown as { __session: SessionPayload | null }).__session = userId ? { userId, clinicId: clinicId ?? null, v } : null;
 }
 
 export async function resetDb() {

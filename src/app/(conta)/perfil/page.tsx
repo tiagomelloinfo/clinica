@@ -3,12 +3,16 @@ import { db } from "@/lib/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Field, PageHeader } from "@/components/ui";
 import { changePasswordAction, updateProfileAction } from "@/app/actions/auth";
+import { formatDateTimeBR } from "@/lib/time";
 
 export const metadata = { title: "Meu perfil" };
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ novo?: string }> }) {
   const account = await requireAccount();
-  const user = await db.user.findUniqueOrThrow({ where: { id: account.id } });
+  const user = await db.user.findUniqueOrThrow({
+    where: { id: account.id },
+    include: { accountLogs: { orderBy: { createdAt: "desc" }, take: 10 } },
+  });
   const sp = await searchParams;
   return (
     <div className="max-w-3xl">
@@ -41,7 +45,20 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <Field label="Nova senha (mín. 8)"><input name="password" type="password" minLength={8} required className="input" autoComplete="new-password" /></Field>
           <div className="sm:col-span-2"><SubmitButton>Alterar senha</SubmitButton></div>
         </ActionForm>
+        <p className="mt-3 text-xs text-slate-500">Esqueceu a senha? Peça ao administrador da sua clínica ou ao administrador do app uma senha provisória.</p>
       </section>
+      {user.accountLogs.length > 0 && (
+        <section className="card mt-6">
+          <h2 className="mb-3 font-semibold">Eventos de segurança da sua conta</h2>
+          <ul className="space-y-1 text-sm">
+            {user.accountLogs.map((l) => (
+              <li key={l.id}>
+                <span className="font-mono text-xs">{formatDateTimeBR(l.createdAt, "America/Sao_Paulo")}</span> · {l.action} por {l.actorName} ({l.actorRole})
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -38,6 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium">
             <Link href="/perfil" className="text-slate-600 hover:underline">Meu perfil</Link>
             <Link href="/clinicas" className="text-slate-600 hover:underline">Trocar clínica</Link>
+            {user.isSuperAdmin && <Link href="/admin" className="text-teal-700 hover:underline">Administração do app</Link>}
             <form action={logoutAction}><button className="text-rose-600 hover:underline">Sair</button></form>
           </div>
         </div>

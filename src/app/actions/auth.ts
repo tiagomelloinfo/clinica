@@ -50,7 +50,7 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
       include: { memberships: true },
     });
     const clinicId = user.memberships[0]?.clinicId ?? null;
-    await createSession({ userId: user.id, clinicId });
+    await createSession({ userId: user.id, clinicId, v: user.sessionVersion });
     target = clinicId ? "/dashboard" : "/perfil?novo=1";
   });
   if (result?.error) return result;
@@ -70,7 +70,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
     if (!ok) throw new Error("E-mail ou senha inválidos.");
     // com exatamente um vínculo ativo, entra direto na clínica; senão escolhe em /clinicas
     const only = user.memberships.length === 1 ? user.memberships[0].clinicId : null;
-    await createSession({ userId: user.id, clinicId: only });
+    await createSession({ userId: user.id, clinicId: only, v: user.sessionVersion });
     if (only) target = "/dashboard";
   });
   if (result?.error) return result;
@@ -88,14 +88,14 @@ export async function selectClinicAction(fd: FormData) {
   const clinicId = String(fd.get("clinicId") ?? "");
   const m = await db.membership.findUnique({ where: { userId_clinicId: { userId: account.id, clinicId } } });
   if (!m || m.status !== "ACTIVE") redirect("/clinicas?erro=vinculo");
-  await createSession({ userId: account.id, clinicId });
+  await createSession({ userId: account.id, clinicId, v: account.sessionVersion });
   redirect("/dashboard");
 }
 
 /** Sai da clínica ativa (volta para a seleção) */
 export async function leaveContextAction() {
   const account = await assertAccount();
-  await createSession({ userId: account.id, clinicId: null });
+  await createSession({ userId: account.id, clinicId: null, v: account.sessionVersion });
   redirect("/clinicas");
 }
 
@@ -113,7 +113,7 @@ export async function createClinicAction(_: ActionState, fd: FormData): Promise<
       },
     });
     clinicId = clinic.id;
-    await createSession({ userId: account.id, clinicId });
+    await createSession({ userId: account.id, clinicId, v: account.sessionVersion });
   });
   if (clinicId) redirect("/dashboard");
   return result;
@@ -147,7 +147,7 @@ export async function leaveClinicAction(_: ActionState, fd: FormData): Promise<A
     }
     await db.membership.update({ where: { id: m.id }, data: { status: "INACTIVE" } });
     const session = await readSession();
-    if (session?.clinicId === m.clinicId) await createSession({ userId: account.id, clinicId: null });
+    if (session?.clinicId === m.clinicId) await createSession({ userId: account.id, clinicId: null, v: account.sessionVersion });
     revalidatePath("/clinicas");
     return "Vínculo encerrado.";
   });
@@ -179,13 +179,27 @@ export async function updateProfileAction(_: ActionState, fd: FormData): Promise
 }
 
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(async () => {
-    const account = await assertAccount();
+  let forced = false;
+  const result = await run(async () => {
+    // também usada na troca obrigatória após redefinição por um administrador
+    const account = await assertAccount({ allowPasswordChange: true });
+    forced = account.mustChangePassword;
     const user = await db.user.findUniqueOrThrow({ where: { id: account.id } });
     if (!(await bcrypt.compare(str(fd, "current", "Senha atual"), user.passwordHash))) {
-      throw new Error("Senha atual incorreta.");
+      throw new Error(forced ? "Senha provisória incorreta." : "Senha atual incorreta.");
     }
-    await db.user.update({ where: { id: account.id }, data: { passwordHash: await hashPassword(fd) } });
-    return "Senha alterada.";
+    if (await bcrypt.compare(str(fd, "password", "Nova senha"), user.passwordHash)) {
+      throw new Error("A nova senha precisa ser diferente da atual.");
+    }
+    // nova versão de sessão: desconecta os outros aparelhos e mantém este logado
+    const updated = await db.user.update({
+      where: { id: account.id },
+      data: { passwordHash: await hashPassword(fd), mustChangePassword: false, sessionVersion: { increment: 1 } },
+    });
+    const session = await readSession();
+    await createSession({ userId: account.id, clinicId: session?.clinicId ?? null, v: updated.sessionVersion });
+    return "Senha alterada. Outros aparelhos conectados foram desconectados.";
   });
+  if (forced && !result?.error) redirect("/");
+  return result;
 }
