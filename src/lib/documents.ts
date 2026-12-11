@@ -16,14 +16,11 @@ export function isClinicalDoc(type: DocumentType) {
 
 export type PrescriptionContent = { items: string; notes: string | null };
 export type ExamRequestContent = { exams: string; indication: string | null };
+/** Atestado: o texto é escrito pelo médico e impresso exatamente como digitado */
 export type CertificateContent = {
-  date: string; // dia do atendimento (YYYY-MM-DD)
-  from: string; // HH:MM
-  to: string;
-  days: number; // dias de afastamento (0 = só o período do atendimento)
+  text: string;
+  days: number; // dias de afastamento (0 = não informado)
   startDate: string | null; // início do afastamento
-  cid: string | null; // só com autorização do paciente
-  notes: string | null;
 };
 export type DeclarationContent = { date: string; from: string; to: string; professionalName: string; purpose: string | null; companion: string | null };
 

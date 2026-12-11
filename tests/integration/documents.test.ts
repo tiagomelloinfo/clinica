@@ -56,19 +56,28 @@ describe("documentos", () => {
     loginAs(recepA.id, A.id);
     expect((await issue({ appointmentId: done.id, type: "PRESCRIPTION", items: "x" })).error).toMatch(/profissional responsável/);
     loginAs(adminA.id, A.id);
-    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", days: "1", startDate: "2026-11-02" })).error).toMatch(/profissional responsável/);
+    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", text: "x", days: "1", startDate: "2026-11-02" })).error).toMatch(/profissional responsável/);
     loginAs(recepA.id, A.id);
     expect((await issue({ appointmentId: done.id, type: "ATTENDANCE_DECLARATION" })).redirect).toBeTruthy();
     const decl = await db.clinicalDocument.findFirstOrThrow();
     expect(decl.content).toMatchObject({ date: "2026-11-02", from: "09:05", to: "09:40", professionalName: "Dra. Bia" }); // horário real
   });
 
-  it("declaração só depois de iniciada; CID só com autorização", async () => {
-    const { A, bia, done, future } = await scenario();
+  it("declaração só depois de iniciada", async () => {
+    const { A, bia, future } = await scenario();
     loginAs(bia.id, A.id);
     expect((await issue({ appointmentId: future.id, type: "ATTENDANCE_DECLARATION" })).error).toMatch(/depois que a consulta foi iniciada/);
-    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", days: "2", startDate: "2026-11-02", cid: "M54.5" })).error).toMatch(/autorização expressa/);
-    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", days: "2", startDate: "2026-11-02", cid: "M54.5", cidAuthorized: "on" })).redirect).toBeTruthy();
+  });
+
+  it("atestado guarda o texto do médico exatamente como digitado", async () => {
+    const { A, bia, done } = await scenario();
+    loginAs(bia.id, A.id);
+    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", text: "  " })).error).toMatch(/Texto do atestado/);
+    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", text: "x", days: "2" })).error).toMatch(/Início do afastamento/);
+    const text = "Atesto que o paciente esteve em consulta.\nRepouso recomendado.";
+    expect((await issue({ appointmentId: done.id, type: "MEDICAL_CERTIFICATE", text, days: "2", startDate: "2026-11-02" })).redirect).toBeTruthy();
+    const doc = await db.clinicalDocument.findFirstOrThrow({ where: { type: "MEDICAL_CERTIFICATE" } });
+    expect(doc.content).toEqual({ text, days: 2, startDate: "2026-11-02" });
   });
 
   it("não emite documento para consulta de outra clínica", async () => {

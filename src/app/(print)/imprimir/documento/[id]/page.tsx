@@ -67,20 +67,17 @@ export default async function DocumentPrintPage({ params }: { params: Promise<{ 
     }
     case "MEDICAL_CERTIFICATE": {
       const c = doc.content as unknown as CertificateContent;
+      // texto do médico, impresso como foi digitado
       body = (
-        <div className="space-y-4 text-justify text-[12pt] leading-loose">
-          <p>
-            Atesto, para os devidos fins, que <strong>{p.name}</strong>{cpf} esteve sob meus cuidados profissionais no dia {formatDateBR(c.date)}, das{" "}
-            {c.from} às {c.to}
-            {c.days > 0 ? (
-              <>, necessitando de <strong>{c.days} ({numberInWords(c.days)}) dia{c.days > 1 ? "s" : ""}</strong> de afastamento de suas atividades a partir de {formatDateBR(c.startDate!)}.</>
-            ) : (
-              <>, devendo ser dispensado(a) de suas atividades durante o período do atendimento.</>
-            )}
-          </p>
-          {c.cid && <p>CID: {c.cid} (incluído com autorização do paciente).</p>}
-          {c.notes && <p className="whitespace-pre-wrap">{c.notes}</p>}
-        </div>
+        <>
+          <p className="mb-6"><span className="font-semibold">Paciente:</span> {p.name}{cpf}</p>
+          <div className="whitespace-pre-wrap text-[12pt] leading-loose">{c.text}</div>
+          {c.days > 0 && c.startDate && (
+            <p className="mt-6 text-[12pt]">
+              <span className="font-semibold">Afastamento:</span> {c.days} ({numberInWords(c.days)}) dia{c.days > 1 ? "s" : ""}, a partir de {formatDateBR(c.startDate)}.
+            </p>
+          )}
+        </>
       );
       break;
     }

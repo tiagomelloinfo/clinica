@@ -51,13 +51,11 @@ export async function issueDocumentAction(_: ActionState, fd: FormData): Promise
         content = { exams: str(fd, "exams", "Exames solicitados"), indication: optStr(fd, "indication") };
         break;
       case "MEDICAL_CERTIFICATE": {
-        const days = Number(fd.get("days") ?? 0);
+        // texto livre do médico, sem modelo pronto
+        const raw = String(fd.get("days") ?? "").trim();
+        const days = raw === "" ? 0 : Number(raw);
         if (!Number.isInteger(days) || days < 0 || days > 365) throw new Error("Dias de afastamento inválidos (0 a 365).");
-        const cid = optStr(fd, "cid");
-        if (cid && fd.get("cidAuthorized") !== "on") {
-          throw new Error("O CID só pode constar no atestado com autorização expressa do paciente. Marque a autorização ou deixe o CID em branco.");
-        }
-        content = { ...when, days, startDate: days > 0 ? str(fd, "startDate", "Início do afastamento") : null, cid, notes: optStr(fd, "notes") };
+        content = { text: str(fd, "text", "Texto do atestado"), days, startDate: days > 0 ? str(fd, "startDate", "Início do afastamento") : null };
         break;
       }
       case "ATTENDANCE_DECLARATION":

@@ -73,17 +73,14 @@ export function DocumentSection({ appointmentId, allowed, issued, tz, prefill }:
                     )}
                     {type === "MEDICAL_CERTIFICATE" && (
                       <>
+                        <Field label="Texto do atestado">
+                          <textarea name="text" rows={7} required className="input" />
+                        </Field>
                         <div className="grid grid-cols-2 gap-3">
-                          <Field label="Dias de afastamento"><input name="days" type="number" min={0} max={365} defaultValue={0} className="input" /></Field>
+                          <Field label="Dias de afastamento (opcional)"><input name="days" type="number" min={0} max={365} className="input" /></Field>
                           <Field label="A partir de"><input name="startDate" type="date" defaultValue={prefill.date} className="input" /></Field>
                         </div>
-                        <p className="text-xs text-slate-500">Com 0 dias, o atestado cobre apenas o período do atendimento.</p>
-                        <Field label="CID (opcional)"><input name="cid" className="input" placeholder="Ex.: M54.5" /></Field>
-                        <label className="flex items-start gap-2 text-sm">
-                          <input type="checkbox" name="cidAuthorized" className="mt-1" />
-                          O paciente autorizou expressamente a inclusão do CID
-                        </label>
-                        <Field label="Observações (opcional)"><input name="notes" className="input" /></Field>
+                        <p className="text-xs text-slate-500">O texto é impresso exatamente como digitado. Os dias, se informados, saem também por extenso.</p>
                       </>
                     )}
                     {type === "ATTENDANCE_DECLARATION" && (
