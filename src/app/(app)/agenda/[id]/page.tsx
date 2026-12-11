@@ -12,6 +12,8 @@ import { setStatusAction, rescheduleAction, registerPaymentAction, setTimesActio
 import { addMovementAction } from "@/app/actions/stock";
 import { canReadClinical } from "@/lib/audit";
 import { logAccess } from "@/lib/access";
+import { DocumentSection } from "@/components/document-forms";
+import { DOC_TYPES, canViewDoc, issueBlocker } from "@/lib/documents";
 import { money, qty, PAYMENT_LABEL, STATUS_COLOR, STATUS_LABEL, toNumber } from "@/lib/format";
 import { formatDateBR, formatDateTimeBR, formatMinutes, isoDateOf, minuteOfDay, toDateTimeLocal, weekdayOf, WEEKDAYS } from "@/lib/time";
 
@@ -54,7 +56,7 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
   if (!appt) notFound();
   if (clinical && appt.record) await logAccess(user, { patientId: appt.patientId, resource: "CONSULTATION_RECORD", appointmentId: appt.id });
 
-  const [products, auditEntries] = await Promise.all([
+  const [products, auditEntries, documents] = await Promise.all([
     db.product.findMany({ where: { clinicId: user.clinicId, active: true }, orderBy: { name: "asc" } }),
     db.auditLog.findMany({
       where: {
@@ -64,6 +66,7 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
       },
       orderBy: { createdAt: "desc" },
     }),
+    db.clinicalDocument.findMany({ where: { clinicId: user.clinicId, appointmentId: id }, orderBy: { issuedAt: "desc" } }),
   ]);
 
   const tz = user.timezone;
@@ -150,6 +153,19 @@ export default async function AppointmentPage({ params }: { params: Promise<{ id
               )}
             </section>
           )}
+
+          <section className="card">
+            <h2 className="mb-3 font-semibold">Documentos</h2>
+            <DocumentSection
+              appointmentId={appt.id}
+              tz={tz}
+              issued={documents.filter((d) => canViewDoc(user.role, d.type))}
+              allowed={Object.fromEntries(
+                DOC_TYPES.filter((t) => canViewDoc(user.role, t)).map((t) => [t, issueBlocker(user, t, appt)]),
+              )}
+              prefill={{ prescription: appt.record?.prescription ?? null, date }}
+            />
+          </section>
 
           <section className="card">
             <h2 className="mb-1 font-semibold">Insumos utilizados</h2>

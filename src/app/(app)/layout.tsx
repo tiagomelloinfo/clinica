@@ -9,6 +9,7 @@ const NAV: (NavItem & { roles?: Role[] })[] = [
   { href: "/agenda", label: "Agenda" },
   { href: "/disponibilidade", label: "Disponibilidade", roles: ["ADMIN", "PROFESSIONAL"] },
   { href: "/bloqueios", label: "Bloqueios" },
+  { href: "/confirmacoes", label: "Confirmações", roles: ["ADMIN", "RECEPTIONIST"] },
   { href: "/pacientes", label: "Clientes" },
   { href: "/estoque", label: "Estoque" },
   { href: "/financeiro", label: "Financeiro", roles: ["ADMIN"] },

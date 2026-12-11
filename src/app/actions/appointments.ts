@@ -118,6 +118,7 @@ async function updateWithAudit(me: CurrentUser, appt: Appointment, data: Partial
   revalidatePath(`/agenda/${appt.id}`);
   revalidatePath(`/pacientes/${appt.patientId}`);
   revalidatePath("/agenda");
+  revalidatePath("/confirmacoes");
   return true;
 }
 

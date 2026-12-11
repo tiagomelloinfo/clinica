@@ -46,18 +46,20 @@ enum PaymentMethod {
 }
 
 model Clinic {
-  id        String   @id @default(cuid())
-  name      String
-  document  String? // CNPJ
-  phone     String?
-  email     String?
-  address   String?
-  timezone  String   @default("America/Sao_Paulo")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  name        String
+  document    String? // CNPJ
+  phone       String?
+  email       String?
+  address     String?
+  timezone    String   @default("America/Sao_Paulo")
+  documentSeq Int      @default(0) // numeração sequencial dos documentos emitidos
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   memberships    Membership[]
   scheduleBlocks ScheduleBlock[]
+  documents      ClinicalDocument[]
   patients       Patient[]
   services       Service[]
   availabilities Availability[]
@@ -164,6 +166,7 @@ model Patient {
 
   clinic       Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   accessLogs   AccessLog[]
+  documents    ClinicalDocument[]
   appointments Appointment[]
   anamnesis    Anamnesis?
   records      ConsultationRecord[]
@@ -221,6 +224,7 @@ model ConsultationRecord {
 }
 
 enum AuditEntity {
+  DOCUMENT
   PATIENT
   ANAMNESIS
   CONSULTATION_RECORD
@@ -229,6 +233,8 @@ enum AuditEntity {
 }
 
 enum AccessResource {
+  CLINICAL_DOCUMENT
+  DATA_EXPORT // exportação LGPD dos dados do paciente
   ANAMNESIS
   CLINICAL_HISTORY // lista de consultas com registros clínicos
   CONSULTATION_RECORD
@@ -251,6 +257,35 @@ model AccessLog {
 
   @@index([clinicId, patientId, createdAt])
   @@index([userId, createdAt])
+}
+
+enum DocumentType {
+  PRESCRIPTION // receita
+  EXAM_REQUEST // pedido de exame
+  MEDICAL_CERTIFICATE // atestado
+  ATTENDANCE_DECLARATION // declaração de comparecimento
+}
+
+/// Documento emitido para impressão. Imutável depois de emitido (para corrigir, emite-se outro).
+model ClinicalDocument {
+  id            String       @id @default(cuid())
+  clinicId      String
+  number        Int // sequencial por clínica
+  type          DocumentType
+  patientId     String
+  appointmentId String?
+  issuedById    String
+  issuedByName  String // nome no momento da emissão
+  issuedByInfo  String? // especialidade e registro no momento da emissão
+  content       Json // campos específicos de cada tipo
+  issuedAt      DateTime     @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@unique([clinicId, number])
+  @@index([clinicId, patientId, issuedAt])
 }
 
 /// Trilha de auditoria: toda inserção/alteração com data, hora e autor
@@ -359,6 +394,7 @@ model Appointment {
   stockMovements StockMovement[]
   transactions   Transaction[]
   record         ConsultationRecord?
+  documents      ClinicalDocument[]
 
   @@index([clinicId, startsAt])
   @@index([professionalId, startsAt])

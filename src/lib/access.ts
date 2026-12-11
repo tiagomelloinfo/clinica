@@ -9,6 +9,8 @@ export const ACCESS_LABEL: Record<AccessResource, string> = {
   ANAMNESIS: "Ficha de anamnese",
   CLINICAL_HISTORY: "Histórico de consultas",
   CONSULTATION_RECORD: "Registro de consulta",
+  CLINICAL_DOCUMENT: "Documento clínico (receita, exame, atestado)",
+  DATA_EXPORT: "Exportação de dados (LGPD)",
 };
 
 /**

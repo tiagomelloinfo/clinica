@@ -117,6 +117,13 @@ export default async function PatientPage({
             )}
           </ActionForm>
           <p className="mt-3 text-xs text-slate-500">Cada registro ou revogação entra no histórico de alterações com data, hora e autor.</p>
+          {user.role === "ADMIN" && (
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <h3 className="mb-1 text-sm font-semibold">Pedido do titular (LGPD)</h3>
+              <p className="mb-2 text-xs text-slate-500">Relatório completo dos dados deste cliente, para imprimir ou salvar em PDF, e arquivo JSON. A exportação fica registrada.</p>
+              <Link href={`/imprimir/paciente/${patient.id}`} className="btn-secondary">Exportar dados</Link>
+            </div>
+          )}
         </section>
       </div>
     );
